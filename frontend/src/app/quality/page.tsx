@@ -3,7 +3,7 @@
 import { useEffect, useState, useCallback } from "react"
 import type { QualityScoreItem, QualitySummary, Conflict, ResearchTaskItem } from "@/lib/types"
 import { getQualityScores, getConflicts, getTasks, patchConflict } from "@/lib/api"
-import { getScoreColor, SEX_COLORS } from "@/lib/colors"
+import { SEX_COLORS } from "@/lib/colors"
 
 const fieldLabels: Record<string, string> = {
   birth_date: "Birth Date",

@@ -5,7 +5,7 @@ from app.config import settings
 from app.dependencies import lifespan
 from app.routers import (
     individuals, places, migration, graph, evidence, assistant,
-    timeline, pedigree, stats, research_priority, quality,
+    timeline, pedigree, stats, research_priority, quality, research,
 )
 
 app = FastAPI(
@@ -34,6 +34,7 @@ app.include_router(pedigree.router)
 app.include_router(stats.router)
 app.include_router(research_priority.router)
 app.include_router(quality.router)
+app.include_router(research.router)
 
 
 @app.get("/api/health")

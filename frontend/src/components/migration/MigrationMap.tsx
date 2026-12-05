@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useRef, useState, useCallback } from "react"
+import { useEffect, useRef, useCallback } from "react"
 import type { MigrationEvent, FamilyLine } from "@/lib/types"
 import L from "leaflet"
 
@@ -37,16 +37,7 @@ export default function MigrationMap({ events, familyLines, decade, activeSurnam
       zoomControl: true,
     })
 
-    // Dark tile layer
-    L.tileLayer(
-      "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",
-      {
-        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OSM</a> &copy; <a href="https://carto.com/">CARTO</a>',
-        subdomains: "abcd",
-        maxZoom: 19,
-      }
-    ).addTo(map)
-
+    // Keep geographic data local; external tile services are disabled.
     markersRef.current = L.layerGroup().addTo(map)
     arcsRef.current = L.layerGroup().addTo(map)
     mapRef.current = map

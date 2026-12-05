@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useState } from "react"
 
 interface Props {
   decade: number
@@ -11,28 +11,19 @@ interface Props {
 
 export default function TimeSlider({ decade, onChange, minYear = 1500, maxYear = 2030 }: Props) {
   const [playing, setPlaying] = useState(false)
-  const [internalDecade, setInternalDecade] = useState(decade)
-  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
-
   useEffect(() => {
-    if (playing) {
-      intervalRef.current = setInterval(() => {
-        setInternalDecade((prev) => {
-          const next = prev + 10
-          if (next > maxYear) {
-            setPlaying(false)
-            onChange(minYear)
-            return minYear
-          }
-          onChange(next)
-          return next
-        })
-      }, 2000)
-    }
-    return () => {
-      if (intervalRef.current) clearInterval(intervalRef.current)
-    }
-  }, [playing, maxYear, minYear, onChange])
+    if (!playing) return
+    const interval = setInterval(() => {
+      const next = decade + 10
+      if (next > maxYear) {
+        setPlaying(false)
+        onChange(minYear)
+      } else {
+        onChange(next)
+      }
+    }, 2000)
+    return () => clearInterval(interval)
+  }, [playing, decade, maxYear, minYear, onChange])
 
   // Generate decade marks
   const decades = []

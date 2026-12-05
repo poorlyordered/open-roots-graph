@@ -46,11 +46,8 @@ export default function PedigreePage() {
 
   // D3 rendering
   useEffect(() => {
-    if (!svgRef.current || !tree) return
-    renderPedigree(tree)
-  }, [tree])
-
-  function renderPedigree(root: PedigreeNode) {
+    if (!tree) return
+    const root = tree
     if (!svgRef.current) return
 
     const svg = d3.select(svgRef.current)
@@ -200,7 +197,7 @@ export default function PedigreePage() {
       if (d.data.death_place) t += ` at ${d.data.death_place}`
       return t
     })
-  }
+  }, [tree, selectedId])
 
   return (
     <div className="flex flex-col h-full">

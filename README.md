@@ -66,6 +66,18 @@ python3 scripts/seed_evidence_schema.py
 python3 scripts/migrate_legacy_claims.py
 ```
 
+## Run the app against an existing local database
+
+Keep the imported database running and configure its credentials in the private `.env`.
+Start the API from `backend/` with `python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-access-log`.
+From `frontend/`, run `npm ci`, `NEXT_TELEMETRY_DISABLED=1 npm run build`, then `NEXT_TELEMETRY_DISABLED=1 npm start -- --hostname 127.0.0.1 --port 3000`.
+
+Open http://127.0.0.1:3000 on the same computer. The frontend proxies `/api` to the local API, so no public API address is needed. Browser resources stay on the same origin; external map tiles are disabled. Leave `OPENROUTER_API_KEY` blank to keep the optional assistant disabled. Starting these services does not import, clear, or migrate database data.
+
+## Genealogy Research Bot
+
+The Research Assistant page (`/assistant`) supports the synthetic training workspace and selected deceased ancestors from your real tree. It uses the locally signed-in Codex subscription with selectable model and reasoning effort, a context preview, findings notebook, source register, reviewed edit proposals, and audit history with undo. Real-tree edits require checking the original cited records and explicitly approving the exact change. See [the research bot guide](docs/research-bot.md) for privacy boundaries, supported edits, and validation.
+
 ## Privacy
 
 The repository intentionally ignores `data/`, `.env`, GEDCOM files, ZIP exports, and generated audit files. Keep real genealogy exports outside Git. The included `examples/sample-tree.ged` is synthetic and exists only as a small public fixture.

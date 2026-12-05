@@ -58,10 +58,7 @@ export default function IndividualsPage() {
     setSelectedId(id)
     setDetailLoading(true)
     try {
-      const [detailRes, qualityRes] = await Promise.all([
-        getIndividual(id),
-        getQualityScores({ search: "", limit: 1, offset: 0 }).then(() => null).catch(() => null),
-      ])
+      const detailRes = await getIndividual(id)
       setDetail(detailRes.data || null)
 
       // Fetch quality score for this specific individual
