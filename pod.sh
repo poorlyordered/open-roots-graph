@@ -15,6 +15,8 @@ fi
 NEO4J_PASSWORD="${NEO4J_PASSWORD:-changeme}"
 OPENROUTER_API_KEY="${OPENROUTER_API_KEY:-}"
 OPENROUTER_MODEL="${OPENROUTER_MODEL:-anthropic/claude-sonnet-4}"
+WEBTREES_URL="${WEBTREES_URL:-}"
+WEBTREES_API_TOKEN="${WEBTREES_API_TOKEN:-}"
 
 usage() {
   echo "Usage: $0 {start|stop|restart|status|logs|build}"
@@ -83,6 +85,8 @@ start_pod() {
     -e "FRONTEND_URL=http://localhost:3000" \
     -e "OPENROUTER_API_KEY=$OPENROUTER_API_KEY" \
     -e "OPENROUTER_MODEL=$OPENROUTER_MODEL" \
+    -e "WEBTREES_URL=$WEBTREES_URL" \
+    -e "WEBTREES_API_TOKEN=$WEBTREES_API_TOKEN" \
     roots-graph-backend
 
   echo "Starting frontend..."
