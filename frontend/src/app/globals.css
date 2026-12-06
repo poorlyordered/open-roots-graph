@@ -1,6 +1,58 @@
 @import "tailwindcss";
 
-:root {
+/* Research workspace palette. Status colours match the design canvas. */
+@theme {
+  --color-ground: #F6F5F1;
+  --color-panel: #FFFFFF;
+  --color-ink: #1D1F22;
+  --color-ink-2: #3A3D41;
+  --color-muted: #6B6E73;
+  --color-line: #E2DED6;
+  --color-line-soft: #EFECE6;
+  --color-control: #D6D2C8;
+  --color-side: #1F2A2E;
+  --color-side-hover: #2E3D42;
+  --color-side-ink: #DDE4E4;
+  --color-side-muted: #8FA3A3;
+  --color-accent: #0E5F5C;
+  --color-accent-dark: #083F3D;
+  --color-accent-soft: #F2F7F6;
+  --color-warn: #D08A2A;
+  --color-warn-ink: #7A4A0C;
+  --color-warn-soft: #FFFBF3;
+  --color-warn-line: #EBDDBF;
+  --color-ok-bg: #E1F0EE;
+  --color-ok-ink: #0B4E4B;
+  --color-open-bg: #FDF0DC;
+  --color-open-ink: #7A4A0C;
+  --color-plain-bg: #EFECE6;
+  --color-plain-ink: #3A3D41;
+  --color-bad-bg: #FBE3DC;
+  --color-bad-ink: #8A2D17;
+  --color-info-bg: #E7EEF7;
+  --color-info-ink: #24497A;
+  --font-sans: var(--font-inter), system-ui, sans-serif;
+  --font-serif: var(--font-source-serif), Georgia, serif;
+  --font-mono: var(--font-plex-mono), ui-monospace, monospace;
+}
+
+html, body { height: 100%; }
+
+body {
+  background: var(--color-ground);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: 14px;
+}
+
+@layer base {
+  a { color: var(--color-accent); }
+  a:hover { color: var(--color-accent-dark); }
+  .legacy a { color: inherit; }
+}
+
+/* Older pages keep their dark look until each one is rebuilt. */
+.legacy {
   --background: #0a0a1a;
   --foreground: #e0e0e0;
   --accent: #4488ff;
@@ -10,37 +62,16 @@
   --surface: #141428;
   --surface-hover: #1a1a3a;
   --border: rgba(100, 100, 200, 0.2);
-}
-
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: Arial, Helvetica, sans-serif;
-  --font-mono: "Courier New", Courier, monospace;
-}
-
-body {
   background: var(--background);
   color: var(--foreground);
-  font-family: var(--font-sans), system-ui, sans-serif;
+  min-height: 100%;
 }
 
-/* Leaflet dark theme overrides */
-.leaflet-container {
-  background: #0a0a1a !important;
-}
-
-.leaflet-control-zoom a {
+.legacy .leaflet-container { background: #0a0a1a !important; }
+.legacy .leaflet-control-zoom a {
   background: var(--surface) !important;
   color: var(--foreground) !important;
   border-color: var(--border) !important;
 }
-
-.leaflet-control-attribution {
-  background: rgba(10, 10, 26, 0.8) !important;
-  color: #666 !important;
-}
-
-.leaflet-control-attribution a {
-  color: #888 !important;
-}
+.legacy .leaflet-control-attribution { background: rgba(10, 10, 26, 0.8) !important; color: #666 !important; }
+.legacy .leaflet-control-attribution a { color: #888 !important; }

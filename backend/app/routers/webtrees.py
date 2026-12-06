@@ -5,8 +5,10 @@ from fastapi import APIRouter, HTTPException, Query
 
 from app.config import settings
 from app.services.webtrees_client import WebtreesClient, WebtreesError
+from app.services.webtrees_snapshot import SnapshotCache, SnapshotTooLarge
 
 router = APIRouter(prefix="/api/webtrees", tags=["webtrees"])
+snapshot_cache = SnapshotCache()
 
 
 @lru_cache
@@ -41,6 +43,17 @@ def list_trees():
 @router.get("/trees/{tree}")
 def get_tree(tree: str):
     return _call("trees", tree)
+
+
+@router.get("/trees/{tree}/snapshot")
+def get_snapshot(tree: str, refresh: bool = False):
+    """Every person, family and source in the tree, for the research pages."""
+    try:
+        return snapshot_cache.get(get_client(), tree, refresh=refresh)
+    except WebtreesError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.message) from exc
+    except SnapshotTooLarge as exc:
+        raise HTTPException(status_code=413, detail=str(exc)) from exc
 
 
 @router.get("/trees/{tree}/search")

@@ -100,3 +100,84 @@ def test_record_routes_pass_through_and_map_not_found(monkeypatch):
     missing = c.get("/api/webtrees/trees/family/individuals/I2")
     assert missing.status_code == 404 and missing.json()["detail"] == "Individual not found."
     assert c.get("/api/webtrees/trees/family/search").status_code == 422
+
+
+def snapshot_webtrees(hidden=()):
+    """A fake module with two people, one family and one source, served one record a page."""
+    records = {"INDI": ["I1", "I2"], "FAM": ["F1"], "SOUR": ["S1"]}
+    bodies = {
+        "individuals/I1": {"xref": "I1", "names": [{"display": "Ann Doe"}], "sex": "F", "facts": [],
+                           "child_of": [], "spouse_in": ["F1"], "gedcom": "0 @I1@ INDI", "url": "http://wt/x"},
+        "individuals/I2": {"xref": "I2", "names": [{"display": "Bob Doe"}], "sex": "M", "facts": [],
+                           "child_of": [], "spouse_in": ["F1"]},
+        "families/F1": {"xref": "F1", "husband": "I2", "wife": "I1", "children": [], "facts": []},
+        "sources/S1": {"xref": "S1", "title": "1920 census", "repositories": []},
+    }
+
+    def handler(request):
+        route = request.url.params["route"]
+        if route.endswith("/trees/family"):
+            return httpx.Response(200, json={"name": "family", "title": "Family", "counts": {"individuals": 2},
+                                             "latest_change": 0})
+        if route.endswith("/records"):
+            kind = request.url.params["type"]
+            after = request.url.params.get("after")
+            items = records[kind]
+            start = items.index(after) + 1 if after else 0
+            page = items[start:start + 1]
+            more = start + 1 < len(items)
+            return httpx.Response(200, json={"type": kind, "records": [{"xref": x, "version": "v"} for x in page],
+                                             "next_after": page[-1] if more else None})
+        key = "/".join(route.split("/")[-2:])
+        if key in hidden:
+            return httpx.Response(404, json={"error": {"message": "Individual not found."}})
+        return httpx.Response(200, json=bodies[key])
+
+    return fake_webtrees(handler)
+
+
+def test_snapshot_pages_through_records_and_drops_raw_fields(monkeypatch):
+    from app.services.webtrees_snapshot import build_snapshot
+    transport, seen = snapshot_webtrees()
+    snap = build_snapshot(WebtreesClient("http://wt", TOKEN, transport=transport), "family")
+    assert [i["xref"] for i in sorted(snap["individuals"], key=lambda i: i["xref"])] == ["I1", "I2"]
+    assert snap["families"][0]["husband"] == "I2" and snap["sources"][0]["title"] == "1920 census"
+    assert "gedcom" not in snap["individuals"][0] and "url" not in snap["individuals"][0]
+    assert snap["counts"] == {"individuals": 2}
+    assert sum(1 for r in seen if r.url.params["route"].endswith("/records")) == 4
+
+
+def test_snapshot_skips_records_hidden_by_privacy():
+    from app.services.webtrees_snapshot import build_snapshot
+    transport, _ = snapshot_webtrees(hidden={"individuals/I2"})
+    snap = build_snapshot(WebtreesClient("http://wt", TOKEN, transport=transport), "family")
+    assert [i["xref"] for i in snap["individuals"]] == ["I1"]
+
+
+def test_snapshot_route_caches_until_refresh(monkeypatch):
+    from app.services.webtrees_snapshot import SnapshotCache
+    monkeypatch.setattr(router_module, "snapshot_cache", SnapshotCache())
+    transport, seen = snapshot_webtrees()
+    c = api(monkeypatch, WebtreesClient("http://wt", TOKEN, transport=transport))
+    assert c.get("/api/webtrees/trees/family/snapshot").status_code == 200
+    calls = len(seen)
+    assert c.get("/api/webtrees/trees/family/snapshot").status_code == 200
+    assert len(seen) == calls
+    assert c.get("/api/webtrees/trees/family/snapshot?refresh=true").status_code == 200
+    assert len(seen) == 2 * calls
+
+
+def test_snapshot_cache_expires():
+    from app.services.webtrees_snapshot import SnapshotCache
+    now = [0.0]
+    cache = SnapshotCache(seconds=10, clock=lambda: now[0])
+    transport, seen = snapshot_webtrees()
+    client = WebtreesClient("http://wt", TOKEN, transport=transport)
+    cache.get(client, "family")
+    calls = len(seen)
+    now[0] = 5
+    cache.get(client, "family")
+    assert len(seen) == calls
+    now[0] = 11
+    cache.get(client, "family")
+    assert len(seen) == 2 * calls
