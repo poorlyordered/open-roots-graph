@@ -24,6 +24,7 @@ The examples use invented names. Real family data does not go in this repository
 | Person | First name entry | Other entries | Status |
 |---|---|---|---|
 | Any woman with a known birth surname | Birth name (`TYPE birth`, or no type) | Each married name (`TYPE married`), in order of marriage when known | **Decided** |
+| A woman whose married name is not written anywhere | Birth name | A married name with her husband's surname, with a note that it is assumed | **Decided** |
 | A person who was adopted | Adopted name (`TYPE adopted`) | Birth name (`TYPE birth`) | **Decided** |
 | A woman who was adopted | Adopted name | Birth name, then married names | **Decided** |
 | A woman with an unknown birth surname | Given name with an empty surname, for example `Mary //` (webtrees shows the surname as unknown) | Each married name (`TYPE married`) | **Decided** |
@@ -58,6 +59,8 @@ If the birth name is given only partly, for example as an initial, ask for the f
 2 FAMC @F2@
 3 ADOP BOTH
 ```
+
+When the adoptive parents are not known, still record that the adoption happened, with `1 ADOP Y` and a note saying the adoptive parents are not yet identified.
 
 GEDCOM 7 has no `adopted` name type. webtrees adds it, so it is safe inside webtrees, but another program may show it as "other" after an export.
 
@@ -101,7 +104,24 @@ GEDCOM 7 has no `adopted` name type. webtrees adds it, so it is safe inside webt
 
 ### Places
 
-Place names follow the same principles: keep the original text in the graph, and put the decided spelling in webtrees. Record a place as it was when the event happened, with the county, state and country of that time, not the modern ones. Normalising place names is a separate task. Until it is done, copy places exactly as the graph has them.
+Place names follow the same principles: keep the original text in the graph, and put the decided form in webtrees.
+
+**Format.** Write places from the smallest part to the largest, separated by commas: `Town, Name County, State, USA`. Write the word "County" in full. Write the state in full. End every place with the country.
+
+> `Muncie, Delaware, Indiana, USA` → `Muncie, Delaware County, Indiana, USA`
+> `Milwaukee, Wisconsin USA` → `Milwaukee, Milwaukee County, Wisconsin, USA`
+
+**As at the time.** Use the town, county, state and country as they were when the event happened, not the modern ones.
+
+**Leave out levels that are not known.** Do not guess a town. A place that is known only to the county or state starts at that level, for example `Adams County, Wisconsin, USA` or `Texas, USA`. A township is written as `Name Township`.
+
+**Places that are not part of a county.** An independent city, such as the City of St. Louis, has no county: `St. Louis, Missouri, USA`. Do not mix it up with the county of the same name.
+
+**Buildings and details go elsewhere.** A hospital, church, cemetery or street goes in the event's `ADDR`, not in the place. A census district or similar record detail goes in a note on the event.
+
+> `Janesville, Rock, Wisconsin - Mercy Hospital` → `2 PLAC Janesville, Rock County, Wisconsin, USA`, `2 ADDR Mercy Hospital`
+
+**Corrections.** Fix a misspelt town name. Ask before changing a county or state that looks wrong, and before filling in a place that has no state.
 
 ## Checklist for each copied person
 
