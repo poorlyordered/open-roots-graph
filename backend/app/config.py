@@ -15,6 +15,8 @@ class Settings(BaseSettings):
     geocode_cache_path: str = "../data/geocode_cache.json"
     openrouter_api_key: str = ""
     openrouter_model: str = "anthropic/claude-sonnet-4"
+    api_auth_token: str = ""
+    require_api_auth: bool = False
 
     model_config = {"env_file": str(_ENV_FILE), "env_file_encoding": "utf-8", "extra": "ignore"}
 

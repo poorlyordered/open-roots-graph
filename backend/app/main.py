@@ -3,6 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
 from app.dependencies import lifespan
+from app.private_api import PrivateAPIAuth
 from app.routers import (
     individuals, places, migration, graph, evidence, assistant,
     timeline, pedigree, stats, research_priority, quality, research,
@@ -22,6 +23,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.add_middleware(PrivateAPIAuth, token=settings.api_auth_token, required=settings.require_api_auth)
 
 app.include_router(individuals.router)
 app.include_router(places.router)
@@ -40,3 +42,8 @@ app.include_router(research.router)
 @app.get("/api/health")
 def health_check():
     return {"status": "ok", "version": "0.1.0"}
+
+
+@app.get("/healthz", include_in_schema=False)
+def liveness_check():
+    return {"status": "ok"}

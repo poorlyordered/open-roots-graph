@@ -72,7 +72,7 @@ class CodexRunner:
 
     def _execute(self, prompt, web_search, model, reasoning_effort):
         if not self.status()['available']:
-            raise CodexUnavailable('Codex subscription sign-in or the local isolation tool is unavailable. Run codex login on Powerstation.')
+            raise CodexUnavailable('Codex subscription sign-in or the isolation tool is unavailable. Run codex login on the backend host.')
         self.runtime.mkdir(mode=0o700, parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix='research-', dir=self.runtime) as tmp:
             base = Path(tmp); auth = base/'auth'; workspace = base/'workspace'
