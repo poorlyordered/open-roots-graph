@@ -82,13 +82,14 @@ function NamesReview({ rows }: { rows: { p: GraphIndividual; r: NameReview }[] }
     setDone(next)
     localStorage.setItem(DONE_KEY, JSON.stringify([...next]))
   }
-  const state = (id: string) => {
+  const state = (id: string, r: NameReview) => {
     const w = tree?.people.get(xrefOf(id))
     if (!w) return { label: "Research only", tone: "plain" as const }
-    if (w.names.length > 1) return { label: "Split in webtrees", tone: "ok" as const }
+    if (matchesProposal(w.names, r)) return { label: "Split in webtrees", tone: "ok" as const }
+    if (w.names.length > 1) return { label: "Several names in webtrees, check them", tone: "open" as const }
     return { label: "In webtrees, not split", tone: "open" as const }
   }
-  const open = rows.filter((x) => !done.has(x.p.id) && state(x.p.id).tone !== "ok")
+  const open = rows.filter((x) => !done.has(x.p.id) && state(x.p.id, x.r).tone !== "ok")
   const shown = open.filter((x) => filter === "all" || (filter === "decided" ? x.r.decided : !x.r.decided))
   const copy = async (id: string, text: string) => { await navigator.clipboard.writeText(text); setCopied(id); setTimeout(() => setCopied(null), 1500) }
 
@@ -100,7 +101,7 @@ function NamesReview({ rows }: { rows: { p: GraphIndividual; r: NameReview }[] }
             {label} <span className="text-muted">{open.filter((x) => id === "all" || (id === "decided" ? x.r.decided : !x.r.decided)).length}</span>
           </button>
         ))}
-        <span className="ml-auto text-xs text-muted">{rows.length - open.length} already split or marked reviewed</span>
+        <span className="ml-auto text-xs text-muted">{rows.length - open.length} split as proposed or marked reviewed</span>
       </div>
       <Panel className="overflow-x-auto">
         <table className="w-full min-w-[860px] border-collapse text-[13px]">
@@ -115,7 +116,7 @@ function NamesReview({ rows }: { rows: { p: GraphIndividual; r: NameReview }[] }
           </thead>
           <tbody>
             {shown.map(({ p, r }) => {
-              const st = state(p.id)
+              const st = state(p.id, r)
               const w = tree?.people.get(xrefOf(p.id))
               return (
                 <tr key={p.id} className="border-t border-line-soft align-top">
@@ -192,4 +193,12 @@ function ConflictsReview({ rows, onChange }: { rows: Conflict[]; onChange: (c: C
       </ul>
     </Panel>
   )
+}
+
+const norm = (s: string | null | undefined) => (s || "").replace(/[".,]/g, "").replace(/\s+/g, " ").trim().toLowerCase()
+
+/** True only when every proposed name is already in webtrees with the same given name and surname. */
+function matchesProposal(names: { given: string | null; surname: string | null }[], r: NameReview): boolean {
+  if (!r.proposal.length) return false
+  return r.proposal.every((p) => names.some((n) => norm(n.given) === norm(p.given) && norm(n.surname) === norm(p.surname)))
 }

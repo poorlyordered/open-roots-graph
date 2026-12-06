@@ -28,6 +28,24 @@ function splitFull(text: string): { given: string; surname: string } {
 export function reviewName(full: string): NameReview | null {
   const name = clean(full)
 
+  // Semicolon-separated married surnames come first: the head may carry its own birth/adopted note.
+  if (name.includes(";")) {
+    const [rawFirst, ...rawMarried] = name.split(";").map(clean)
+    const first = clean(rawFirst.replace(/\(Adopted Name\)/i, ""))
+    const married = rawMarried.filter(Boolean)
+    const inner = first.match(/\((?:Birth Name\s+([^)]+)|([^)]+?)\s+Birth Name)\)/i)
+    const head = splitFull(inner ? first.replace(inner[0], "") : first)
+    const lead: ProposedName[] = inner
+      ? [{ ...head, type: "adopted" }, { ...splitFull(inner[1] || inner[2]), type: "birth" }]
+      : [{ ...head, type: null }]
+    return {
+      pattern: "Several surnames",
+      decided: true,
+      proposal: [...lead, ...married.map((s) => ({ given: head.given, surname: s, type: "married" as const }))],
+      note: "Check each married surname against a marriage in the graph.",
+    }
+  }
+
   const birth = name.match(/\((?:Birth Name\s+([^)]+)|([^)]+?)\s+Birth Name)\)/i)
   if (birth && /\(Adopted Name\)/i.test(name)) {
     const birthText = clean(birth[1] || birth[2])
@@ -62,21 +80,6 @@ export function reviewName(full: string): NameReview | null {
     if (before.surname) out.push({ given: n.given, surname: before.surname, type: "married" })
     if (nee[3]) out.push({ given: n.given, surname: clean(nee[3]), type: "married" })
     return { pattern: "Nee (maiden name)", decided: true, proposal: out }
-  }
-
-  if (name.includes(";")) {
-    const [first, ...married] = name.split(";").map(clean)
-    const inner = first.match(/\((?:Birth Name\s+([^)]+)|([^)]+?)\s+Birth Name)\)/i)
-    const head = splitFull(inner ? first.replace(inner[0], "") : first)
-    const lead: ProposedName[] = inner
-      ? [{ ...head, type: "adopted" }, { ...splitFull(inner[1] || inner[2]), type: "birth" }]
-      : [{ ...head, type: null }]
-    return {
-      pattern: "Several surnames",
-      decided: true,
-      proposal: [...lead, ...married.map((s) => ({ given: head.given, surname: s, type: "married" as const }))],
-      note: "Check each married surname against a marriage in the graph.",
-    }
   }
 
   const withoutNick = clean(name.replace(/"[^"]+"/, ""))
