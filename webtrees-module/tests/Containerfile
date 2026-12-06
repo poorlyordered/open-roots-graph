@@ -1,0 +1,7 @@
+# PHP with the extensions webtrees needs, for running the module's tests.
+# Build: podman build -t openroots-webtrees-test webtrees-module/tests
+FROM docker.io/library/php:8.4-cli
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends libicu-dev libpng-dev libzip-dev \
+ && docker-php-ext-install intl gd zip \
+ && rm -rf /var/lib/apt/lists/*

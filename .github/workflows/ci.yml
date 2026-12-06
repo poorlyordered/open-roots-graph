@@ -49,6 +49,16 @@ jobs:
           cd frontend
           npm run build
 
+  webtrees-module:
+    runs-on: ubuntu-latest
+    container: php:8.4-cli
+    steps:
+      - uses: actions/checkout@v4
+      - name: Lint module
+        run: find webtrees-module -name '*.php' -print0 | xargs -0 -n1 php -l
+      - name: Run module unit tests
+        run: php webtrees-module/tests/unit.php
+
   hygiene:
     runs-on: ubuntu-latest
     steps:
