@@ -115,11 +115,16 @@ python3 -m scripts.quality_report --gedcom ../examples/sample-tree.ged --out ../
 
 The report includes structured findings plus automatic and review-only fix proposals. Automatic proposals are intended for safe normalizations such as date syntax, place casing, and duplicate place components. Relationship changes and duplicate-person merges are review-only.
 
+## webtrees Integration
+
+webtrees holds the decided family tree; open-roots-graph is the research workspace. [webtrees-module/](webtrees-module/README.md) is a webtrees module that gives open-roots-graph token-protected, read-only JSON access to webtrees records, with Ancestry IDs kept.
+
 ## Project Structure
 
 ```text
 backend/            FastAPI app, Neo4j repositories, scripts
 frontend/           Next.js app
+webtrees-module/    webtrees module with a read-only JSON API (see its README)
 docs/               Public design and data-quality guidance
 examples/           Synthetic public fixtures
 pod.sh              Local Podman orchestration

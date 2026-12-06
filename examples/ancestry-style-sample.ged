@@ -1,0 +1,83 @@
+0 HEAD
+1 SUBM @SUBM1@
+1 SOUR Ancestry.com Family Trees
+2 NAME Ancestry.com Member Trees
+2 VERS 2025.08
+2 _TREE Example_Family_Tree
+3 RIN 100000001
+3 _ENV prd
+2 CORP Ancestry.com
+1 GEDC
+2 VERS 5.5.1
+2 FORM LINEAGE-LINKED
+1 CHAR UTF-8
+0 @SUBM1@ SUBM
+1 NAME Example Submitter
+0 @I100000000001@ INDI
+1 NAME Alex Morgan /Example/
+2 GIVN Alex Morgan
+2 SURN Example
+1 SEX M
+1 BIRT
+2 DATE 1 JAN 1900
+2 PLAC Springfield, Example County, Illinois, USA
+2 SOUR @S1000000001@
+3 PAGE Year: 1900; Census Place: Springfield, Example County, Illinois
+3 _APID 1,7602::111111111
+1 RESI
+2 DATE 1910
+2 PLAC Springfield, Example County, Illinois, USA
+1 OCCU Farmer
+1 DEAT
+2 DATE 1 JAN 1970
+2 PLAC Springfield, Example County, Illinois, USA
+1 NOTE First line of a long note that continues
+2 CONC  on the same line
+2 CONT and onto a second line.
+1 REFN 100000000001
+2 TYPE Ancestry
+1 FAMS @F1@
+0 @I100000000002@ INDI
+1 NAME Jordan /Sample/
+2 GIVN Jordan
+2 SURN Sample
+1 NAME Jordan /Example/
+2 TYPE married
+1 SEX F
+1 BIRT
+2 DATE ABT 1905
+2 PLAC River City, Example County, Missouri, USA
+1 FAMS @F1@
+0 @I100000000003@ INDI
+1 NAME Casey /Example/
+2 GIVN Casey
+2 SURN Example
+1 SEX F
+1 BIRT
+2 DATE 10 OCT 1930
+2 PLAC Springfield, Example County, Illinois, USA
+2 SOUR @S1000000002@
+3 _APID 1,61372::222222222
+1 FAMC @F1@
+2 PEDI birth
+0 @F1@ FAM
+1 HUSB @I100000000001@
+1 WIFE @I100000000002@
+1 CHIL @I100000000003@
+1 MARR
+2 DATE 1 JUN 1928
+2 PLAC Springfield, Example County, Illinois, USA
+2 SOUR @S1000000001@
+3 PAGE Marriage record 42
+0 @S1000000001@ SOUR
+1 TITL 1900 Example Census
+1 AUTH Example Archives
+1 PUBL Example Publishing
+1 REPO @R1@
+2 CALN EX-1900
+1 _APID 1,7602::0
+0 @S1000000002@ SOUR
+1 TITL Example Birth Index
+0 @R1@ REPO
+1 NAME Example Archives
+0 TRLR
