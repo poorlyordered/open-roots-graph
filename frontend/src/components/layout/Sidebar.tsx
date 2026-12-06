@@ -2,74 +2,57 @@
 
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import { useEffect, useState } from "react"
-import { getDashboardStats } from "@/lib/api"
 
-const navItems = [
-  { href: "/", label: "Dashboard", icon: "◉" },
-  { href: "/migration", label: "Migration Map", icon: "◎" },
-  { href: "/graph", label: "Network Graph", icon: "◇" },
-  { href: "/timeline", label: "Timeline", icon: "▥" },
-  { href: "/pedigree", label: "Pedigree", icon: "△" },
-  { href: "/individuals", label: "Individuals", icon: "◈" },
-  { href: "/evidence", label: "Evidence Board", icon: "◆" },
-  { href: "/quality", label: "Data Quality", icon: "◇" },
-  { href: "/research-priorities", label: "Research Priorities", icon: "▲" },
-  { href: "/assistant", label: "Research Assistant", icon: "▣" },
+type Item = { href: string; label: string }
+const GROUPS: { title: string; items: Item[] }[] = [
+  { title: "TREE", items: [
+    { href: "/people", label: "People" },
+    { href: "/tree", label: "Tree" },
+    { href: "/sources", label: "Sources" },
+    { href: "/places", label: "Places" },
+  ] },
+  { title: "OLDER VIEWS", items: [
+    { href: "/", label: "Dashboard" },
+    { href: "/migration", label: "Migration map" },
+    { href: "/graph", label: "Network graph" },
+    { href: "/timeline", label: "Timeline" },
+    { href: "/evidence", label: "Evidence board" },
+    { href: "/quality", label: "Data quality" },
+    { href: "/research-priorities", label: "Research priorities" },
+    { href: "/assistant", label: "Research assistant" },
+  ] },
 ]
+
+function active(pathname: string, href: string) {
+  return href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(href + "/")
+}
 
 export default function Sidebar() {
   const pathname = usePathname()
-  const [stats, setStats] = useState<{ individuals: number; families: number } | null>(null)
-
-  useEffect(() => {
-    getDashboardStats()
-      .then((d) => {
-        if (d.data) {
-          setStats({
-            individuals: d.data.individuals_count,
-            families: d.data.families_count,
-          })
-        }
-      })
-      .catch(() => {})
-  }, [])
-
   return (
-    <aside className="w-56 flex-shrink-0 flex flex-col border-r"
-      style={{ background: "var(--surface)", borderColor: "var(--border)" }}>
-      <div className="p-4 border-b" style={{ borderColor: "var(--border)" }}>
-        <h1 className="text-lg font-bold" style={{ color: "var(--accent)" }}>
-          Roots Graph
-        </h1>
-        <p className="text-xs mt-1" style={{ color: "#666" }}>
-          Local genealogy workspace
-        </p>
+    <nav aria-label="Main" className="flex w-[230px] flex-shrink-0 flex-col gap-[18px] overflow-y-auto bg-side px-3.5 py-5 text-side-ink">
+      <div className="px-1.5">
+        <div className="text-[15px] font-bold text-white">Open Roots</div>
+        <div className="text-[11px] text-[#9DB0B0]">Research workspace</div>
       </div>
-      <nav className="flex-1 p-2">
-        {navItems.map((item) => {
-          const isActive = pathname === item.href
-          return (
-            <Link
-              key={item.href}
-              href={item.href}
-              className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm transition-colors mb-0.5"
-              style={{
-                background: isActive ? "var(--surface-hover)" : "transparent",
-                color: isActive ? "var(--accent)" : "var(--foreground)",
-              }}
-            >
-              <span className="text-base">{item.icon}</span>
-              {item.label}
-            </Link>
-          )
-        })}
-      </nav>
-      <div className="p-4 text-xs" style={{ color: "#444" }}>
-        {stats
-          ? `${stats.individuals} individuals \u00B7 ${stats.families} families`
-          : "\u00A0"}
-      </div>
-    </aside>
+      {GROUPS.map((g) => (
+        <div key={g.title} className="flex flex-col gap-0.5">
+          <div className="px-2 py-1 text-[11px] tracking-[.08em] text-side-muted">{g.title}</div>
+          {g.items.map((item) => {
+            const on = active(pathname, item.href)
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                aria-current={on ? "page" : undefined}
+                className={`rounded-md p-2 no-underline hover:bg-side-hover hover:text-white ${on ? "bg-side-hover font-semibold text-white" : "text-side-ink"}`}
+              >
+                {item.label}
+              </Link>
+            )
+          })}
+        </div>
+      ))}
+    </nav>
   )
 }
