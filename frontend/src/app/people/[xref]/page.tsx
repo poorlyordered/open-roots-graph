@@ -49,7 +49,7 @@ function PersonPage() {
   const birthName = person.names.find((n) => n.type === "birth" && n.display !== displayName(person))
   const counts: Record<TabId, string> = {
     facts: String(person.facts.length),
-    evidence: String(person.citations.length + factCitationCount(person)),
+    evidence: String(evidenceCount(tree, person)),
     timeline: "", family: "", notes: String(person.notes.length),
   }
   const pick = (id: TabId) => router.replace(`/people/${xref}${id === "facts" ? "" : `?tab=${id}`}`, { scroll: false })
@@ -98,6 +98,12 @@ function PersonPage() {
       </div>
     </Page>
   )
+}
+
+function evidenceCount(tree: TreeIndex, person: Individual): number {
+  const families = spousesOf(tree, person).map((s) => s.family)
+  return person.citations.length + factCitationCount(person) +
+    families.reduce((n, f) => n + f.citations.length + f.facts.reduce((m, x) => m + x.citations.length, 0), 0)
 }
 
 function HomeButton({ tree, person }: { tree: TreeIndex; person: Individual }) {
@@ -150,7 +156,9 @@ function FactsTab({ tree, person }: { tree: TreeIndex; person: Individual }) {
                   <td className="px-3.5 py-3 font-semibold">{factLabel(f)}{spouse && <div className="font-normal">to <Link href={`/people/${spouse.xref}`}>{displayName(spouse)}</Link></div>}</td>
                   <td className="px-3.5 py-3">{f.date ? dateText(f.date) : <span className="text-muted">—</span>}</td>
                   <td className="px-3.5 py-3 leading-snug">
-                    {f.place ? <Link href={`/places?p=${encodeURIComponent(f.place)}`} className="text-ink">{f.place}</Link> : f.value && f.value !== "Y" ? f.value : <span className="text-muted">—</span>}
+                    {f.value && f.value !== "Y" && <div className="font-medium">{f.value}</div>}
+                    {f.place && <Link href={`/places?p=${encodeURIComponent(f.place)}`} className="text-ink">{f.place}</Link>}
+                    {!f.place && !(f.value && f.value !== "Y") && <span className="text-muted">—</span>}
                     {factDetails(f).map((d, i) => <div key={i} className="mt-1 whitespace-pre-line text-xs text-muted">{d.label}: {d.text}</div>)}
                   </td>
                   <td className="px-3.5 py-3">{f.citations.length || <span className="text-muted">0</span>}</td>
@@ -168,9 +176,12 @@ function FactsTab({ tree, person }: { tree: TreeIndex; person: Individual }) {
 
 function EvidenceTab({ tree, person }: { tree: TreeIndex; person: Individual }) {
   const onFacts = factCitationCount(person)
+  const families = spousesOf(tree, person).map((s) => s.family)
   const rows = [
-    ...person.citations.map((c) => ({ c, where: null as Fact | null })),
-    ...person.facts.flatMap((f) => f.citations.map((c) => ({ c, where: f }))),
+    ...person.citations.map((c) => ({ c, where: null as Fact | null, family: false })),
+    ...person.facts.flatMap((f) => f.citations.map((c) => ({ c, where: f as Fact | null, family: false }))),
+    ...families.flatMap((fam) => fam.citations.map((c) => ({ c, where: null as Fact | null, family: true }))),
+    ...families.flatMap((fam) => fam.facts.flatMap((f) => f.citations.map((c) => ({ c, where: f as Fact | null, family: true })))),
   ]
   const unsupported = person.facts.filter((f) => !f.citations.length)
   return (
@@ -191,10 +202,10 @@ function EvidenceTab({ tree, person }: { tree: TreeIndex; person: Individual }) 
             </tr>
           </thead>
           <tbody>
-            {rows.map(({ c, where }, n) => {
+            {rows.map(({ c, where, family }, n) => {
               const s = c.source ? tree.sources.get(c.source) : undefined
               const kind = sourceKind(s?.title || null)
-              const suggestions = where ? [] : suggestFacts(tree, person, s)
+              const suggestions = where || family ? [] : suggestFacts(tree, person, s)
               return (
                 <tr key={n} className="border-t border-line-soft align-top">
                   <td className="px-3.5 py-3">
@@ -202,8 +213,8 @@ function EvidenceTab({ tree, person }: { tree: TreeIndex; person: Individual }) 
                     {c.page && <div className="mt-0.5 text-xs text-muted">{c.page}</div>}
                   </td>
                   <td className="px-3.5 py-3"><Chip tone={KIND_TONE[kind]}>{KIND_LABEL[kind]}</Chip></td>
-                  <td className="px-3.5 py-3">{where ? `${factLabel(where)}${where.date ? `, ${dateText(where.date)}` : ""}` : "The whole person"}</td>
-                  <td className="px-3.5 py-3 leading-snug">{where ? <span className="text-muted">Already on the fact</span> : suggestions.length ? suggestions.map((e) => <div key={e.key}>{e.label}{e.date.text && ` · ${e.date.text}`}</div>) : <span className="text-muted">No guess from the title</span>}</td>
+                  <td className="px-3.5 py-3">{where ? `${factLabel(where)}${where.date ? `, ${dateText(where.date)}` : ""}` : family ? "The couple’s family record" : "The whole person"}</td>
+                  <td className="px-3.5 py-3 leading-snug">{where ? <span className="text-muted">Already on the fact</span> : family ? <span className="text-muted">The marriage and family</span> : suggestions.length ? suggestions.map((e) => <div key={e.key}>{e.label}{e.date.text && ` · ${e.date.text}`}</div>) : <span className="text-muted">No guess from the title</span>}</td>
                 </tr>
               )
             })}

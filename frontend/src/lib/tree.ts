@@ -29,10 +29,14 @@ export type Snapshot = {
 // ---------- loading ----------
 
 let pending: Promise<Snapshot> | null = null
+let loadedAt = 0
+/** How long pages reuse a snapshot before asking the backend again (it caches for 120 s itself). */
+const CLIENT_CACHE_MS = 60_000
 
 export function loadSnapshot(refresh = false): Promise<Snapshot> {
-  if (!pending || refresh) {
-    pending = fetch(`/api/webtrees/trees/${encodeURIComponent(TREE)}/snapshot${refresh ? "?refresh=true" : ""}`, { cache: "no-store" })
+  if (!pending || refresh || Date.now() - loadedAt > CLIENT_CACHE_MS) {
+    loadedAt = Date.now()
+    const request: Promise<Snapshot> = fetch(`/api/webtrees/trees/${encodeURIComponent(TREE)}/snapshot${refresh ? "?refresh=true" : ""}`, { cache: "no-store" })
       .then(async (res) => {
         if (!res.ok) {
           const body = await res.json().catch(() => ({}))
@@ -40,7 +44,8 @@ export function loadSnapshot(refresh = false): Promise<Snapshot> {
         }
         return res.json() as Promise<Snapshot>
       })
-    pending.catch(() => { pending = null })
+    request.then(() => { loadedAt = Date.now() }, () => { if (pending === request) pending = null })
+    pending = request
   }
   return pending
 }
