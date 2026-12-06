@@ -1,0 +1,10 @@
+.git
+.env*
+backend
+data
+docs
+examples
+specs
+frontend/node_modules
+frontend/.next
+frontend/.env*
