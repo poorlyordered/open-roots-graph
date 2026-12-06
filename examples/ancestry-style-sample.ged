@@ -28,6 +28,9 @@
 2 DATE 1910
 2 PLAC Springfield, Example County, Illinois, USA
 1 OCCU Farmer
+1 EVEN Confidential example detail
+2 TYPE Private matter
+2 RESN confidential
 1 DEAT
 2 DATE 1 JAN 1970
 2 PLAC Springfield, Example County, Illinois, USA
@@ -53,6 +56,7 @@
 2 GIVN Casey
 2 SURN Example
 1 SEX F
+1 RESN confidential
 1 BIRT
 2 DATE 10 OCT 1930
 2 PLAC Springfield, Example County, Illinois, USA

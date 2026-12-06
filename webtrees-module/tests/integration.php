@@ -97,12 +97,29 @@ check('changes 200', 200, $changes['status']);
 check('no changes after import', [], $changes['json']['changes'] ?? null);
 check('bad after 400', 400, api('/trees/demo/changes', $token, ['after' => 'x'])['status']);
 
-// Search. Casey (I100000000003) has no death date, so webtrees treats her as
-// living. A command-line import indexes living people's names as "Private",
-// which is why she is not found here; a web upload by an admin indexes her name.
+// Search. Casey (I100000000003) is restricted to managers (RESN confidential).
+// A command-line import indexes her name as "Private"; the test script rewrote
+// her index entry as an admin web upload would leave it.
 $search = api('/trees/demo/search', $token, ['q' => 'example']);
-check('search finds the Examples', ['I100000000001', 'I100000000002'], (function (array $xrefs): array { sort($xrefs); return $xrefs; })(array_column($search['json']['results'] ?? [], 'xref')));
+check('search finds the Examples', ['I100000000001', 'I100000000002', 'I100000000003'], (function (array $xrefs): array { sort($xrefs); return $xrefs; })(array_column($search['json']['results'] ?? [], 'xref')));
 check('short query 400', 400, api('/trees/demo/search', $token, ['q' => 'e'])['status']);
+
+// The admin sees the confidential fact.
+check('admin sees confidential fact', true, in_array('EVEN', array_column($alex['json']['facts'] ?? [], 'tag'), true));
+
+// Switch the API to a plain member of the tree. The config file is read on every request.
+$config = 'data/openroots-api.ini.php';
+file_put_contents($config, str_replace('user = "apiuser"', 'user = "memberuser"', (string) file_get_contents($config)));
+check('acting user is now the member', 'memberuser', api('/status', $token)['json']['user'] ?? null);
+
+$member_alex = api('/trees/demo/individuals/I100000000001', $token);
+check('member sees Alex', 200, $member_alex['status']);
+check('member does not see the confidential fact', false, in_array('EVEN', array_column($member_alex['json']['facts'] ?? [], 'tag'), true));
+check('confidential fact not in raw gedcom', false, str_contains($member_alex['json']['gedcom'] ?? '', 'Confidential example detail'));
+check('member version matches the admin version', $alex['json']['version'] ?? null, $member_alex['json']['version'] ?? null);
+check('member cannot see restricted Casey', 404, api('/trees/demo/individuals/I100000000003', $token)['status']);
+$member_search = api('/trees/demo/search', $token, ['q' => 'example']);
+check('member search hides restricted Casey', ['I100000000001', 'I100000000002'], (function (array $xrefs): array { sort($xrefs); return $xrefs; })(array_column($member_search['json']['results'] ?? [], 'xref')));
 
 // Ordinary webtrees pages still work alongside the module.
 $home = file_get_contents($base . '/index.php', false, stream_context_create(['http' => ['ignore_errors' => true, 'header' => ['User-Agent: OpenRootsGraph-tests/0.1']]]));

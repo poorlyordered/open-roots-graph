@@ -22,9 +22,12 @@ final class FamilyController extends ApiController
         $gedcom = $this->acceptedGedcom($record, 'Family');
 
         return Json::ok([
-            ...RecordSerializer::family($gedcom),
+            ...RecordSerializer::family($gedcom['visible']),
+            // Hash the full accepted text, so it matches /records and changes
+            // whenever the record changes, even in facts this user cannot see.
+            'version' => RecordSerializer::version($gedcom['stored']),
             ...$this->webtreesFields($record),
-            'gedcom' => $gedcom,
+            'gedcom' => $gedcom['visible'],
         ]);
     }
 }

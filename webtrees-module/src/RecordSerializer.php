@@ -15,7 +15,7 @@ final class RecordSerializer
     /** Level-1 tags reported in their own fields rather than as facts. */
     private const array NON_FACT_TAGS = [
         'NAME', 'SEX', 'FAMC', 'FAMS', 'HUSB', 'WIFE', 'CHIL', 'SOUR', 'NOTE', 'OBJE',
-        'REFN', 'CHAN', '_UID', 'UID', 'RIN', 'AFN', 'RFN', '_APID',
+        'REFN', 'CHAN', '_UID', 'UID', 'RIN', 'AFN', 'RFN', '_APID', 'RESN',
     ];
 
     /**
@@ -156,8 +156,9 @@ final class RecordSerializer
     private static function common(string $gedcom, array $structures): array
     {
         $header    = GedcomParser::header($gedcom);
-        $notes     = [];
-        $media     = [];
+        $notes       = [];
+        $media       = [];
+        $restriction = null;
         $citations = GedcomParser::citations([['level' => 0, 'xref' => null, 'tag' => $header['type'], 'value' => ''], ...self::topLevelLines($structures)]);
 
         foreach ($structures as $structure) {
@@ -167,6 +168,8 @@ final class RecordSerializer
                     : ['note' => null, 'text' => $structure['value']];
             } elseif ($structure['tag'] === 'OBJE' && GedcomParser::isPointer($structure['value'])) {
                 $media[] = trim($structure['value'], '@');
+            } elseif ($structure['tag'] === 'RESN') {
+                $restriction ??= $structure['value'];
             }
         }
 
@@ -178,6 +181,7 @@ final class RecordSerializer
             'citations'    => $citations,
             'notes'        => $notes,
             'media'        => $media,
+            'restriction'  => $restriction,
         ];
     }
 

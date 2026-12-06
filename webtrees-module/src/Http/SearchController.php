@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace OpenRoots\WebtreesApi\Http;
 
 use Fisharebest\Webtrees\DB;
+use Fisharebest\Webtrees\Registry;
 use OpenRoots\WebtreesApi\ApiException;
 use OpenRoots\WebtreesApi\Json;
 use Psr\Http\Message\ResponseInterface;
@@ -38,11 +39,25 @@ final class SearchController extends ApiController
             ->limit(self::MAX_RESULTS * 4)
             ->get();
 
-        // One entry per person, keeping the first matching name.
+        // One entry per person, keeping the first matching name. The name index is
+        // shared by all users, so check each person's visibility as the acting user.
         $results = [];
+        $hidden  = [];
 
         foreach ($rows as $row) {
-            $results[$row->n_id] ??= ['xref' => $row->n_id, 'name' => $row->n_full];
+            if (isset($results[$row->n_id]) || isset($hidden[$row->n_id])) {
+                continue;
+            }
+
+            $individual = Registry::individualFactory()->make($row->n_id, $tree);
+
+            if ($individual === null || !$individual->canShowName()) {
+                $hidden[$row->n_id] = true;
+
+                continue;
+            }
+
+            $results[$row->n_id] = ['xref' => $row->n_id, 'name' => $row->n_full];
 
             if (count($results) >= $limit) {
                 break;

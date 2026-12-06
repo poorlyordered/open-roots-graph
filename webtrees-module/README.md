@@ -59,6 +59,7 @@ Record responses include:
 - `has_pending`: whether webtrees holds an unapproved edit. The API returns only accepted data, never pending edits.
 - `citations[].ancestry_record_id`: the Ancestry `_APID` value, when the citation has one.
 - `external_ids`: `REFN` values with their `TYPE`, plus `_UID`, `RIN` and `_APID`.
+- `restriction`: the record's `RESN` value (`confidential`, `privacy`, `locked`), if any.
 
 Errors are JSON: `{"error": {"status": 404, "message": "Individual not found."}}`.
 
@@ -70,13 +71,15 @@ Errors are JSON: `{"error": {"status": 404, "message": "Individual not found."}}
 
 ## Security notes
 
-- The token gives the API user's full view of the tree, including living people. Keep it on the server that calls the API, never in a browser.
+- The token gives the API user's view of the tree, including living people if that user can see them. Keep it on the server that calls the API, never in a browser.
+- Responses apply the API user's webtrees privacy rules: hidden records return 404, and restricted facts and links to hidden records are removed from both the parsed fields and the raw `gedcom`. `version` is still a hash of the full record, so it changes even when only a hidden fact changes.
+- Search checks each match with webtrees' own name-visibility rule, so names the API user may not see are left out.
 - Each request runs as the configured user and logs out again before the session is saved, so no logged-in session is left behind.
 - Responses carry `Cache-Control: no-store`.
 
 ## Known issues
 
-- **Command-line imports hide living people's names from search.** `php index.php tree-import` builds the name index without admin rights, so people webtrees treats as living are indexed as "Private". The records themselves are complete; only `/search` misses them. Uploading the GEDCOM through the web page as an admin avoids this.
+- **Command-line imports hide living people's names from search.** `php index.php tree-import` builds the name index without admin rights, so people webtrees treats as private are indexed as "Private". The records themselves are complete; only `/search` misses them. Uploading the GEDCOM through the web page as an admin avoids this.
 
 ## Tests
 

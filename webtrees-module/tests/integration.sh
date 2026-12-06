@@ -52,6 +52,15 @@ TOKEN_SHA256=$(printf '%s' "$TOKEN" | sha256sum | cut -d' ' -f1)
         php index.php tree-import demo /app/sample.ged >/dev/null 2>&1
         php index.php user apiuser --create --real-name "API user" --email api@example.test --password "$PASSWORD" >/dev/null
         php index.php user-setting apiuser canadmin 1 >/dev/null
+        php index.php user memberuser --create --real-name "Member" --email member@example.test --password "$PASSWORD" >/dev/null
+        php index.php user-tree-setting memberuser demo canedit access >/dev/null
+
+        # Show names of private people to managers only (webtrees default: members).
+        php index.php tree-setting demo SHOW_LIVING_NAMES 0 >/dev/null
+
+        # Simulate a name index built by an admin web upload, which keeps the names
+        # of restricted people, so search must filter them for other users.
+        php -r "\$db = new PDO(\"sqlite:data/test.sqlite\"); \$db->exec(\"UPDATE name SET n_full = \x27Casey Example\x27, n_type = \x27NAME\x27 WHERE n_id = \x27I100000000003\x27\");"
 
         # Make the tree private, so the API must resolve it as its own user.
         php -r "\$db = new PDO(\"sqlite:data/test.sqlite\"); \$db->exec(\"UPDATE gedcom SET private = 1 WHERE gedcom_name = \x27demo\x27\");"

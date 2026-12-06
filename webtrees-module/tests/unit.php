@@ -61,7 +61,7 @@ check('name display', 'Alex Morgan Example', $alex['names'][0]['display']);
 check('given', 'Alex Morgan', $alex['names'][0]['given']);
 check('sex', 'M', $alex['sex']);
 check('spouse_in', ['F1'], $alex['spouse_in']);
-check('fact tags', ['BIRT', 'RESI', 'OCCU', 'DEAT'], array_column($alex['facts'], 'tag'));
+check('fact tags', ['BIRT', 'RESI', 'OCCU', 'EVEN', 'DEAT'], array_column($alex['facts'], 'tag'));
 check('birth date', '1 JAN 1900', $alex['facts'][0]['date']);
 check('birth place', 'Springfield, Example County, Illinois, USA', $alex['facts'][0]['place']);
 check('birth citation source', 'S1000000001', $alex['facts'][0]['citations'][0]['source']);
@@ -83,6 +83,9 @@ check('approximate date kept raw', 'ABT 1905', $jordan['facts'][0]['date']);
 $casey = RecordSerializer::individual($records['I100000000003']);
 check('child_of', [['family' => 'F1', 'pedigree' => 'birth']], $casey['child_of']);
 check('citation without page', null, $casey['facts'][0]['citations'][0]['page']);
+check('restriction', 'confidential', $casey['restriction']);
+check('restriction is not a fact', ['BIRT'], array_column($casey['facts'], 'tag'));
+check('no restriction', null, $alex['restriction']);
 
 // Family.
 $family = RecordSerializer::family($records['F1']);

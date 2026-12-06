@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace OpenRoots\WebtreesApi\Http;
 
+use Fisharebest\Webtrees\Auth;
 use Fisharebest\Webtrees\Enums\AccessLevel;
 use Fisharebest\Webtrees\GedcomRecord;
 use Fisharebest\Webtrees\Tree;
@@ -64,26 +65,38 @@ abstract class ApiController
     }
 
     /**
-     * The accepted GEDCOM of a record the acting user may see.
+     * The accepted GEDCOM of a record, with the acting user's privacy rules applied.
      *
      * Pending (unapproved) edits are left out: the API reports only decided data,
      * plus a flag saying whether a pending change exists.
+     *
+     * @return array{stored:string, visible:string} stored = the full accepted text,
+     *         used only for the version hash; visible = what the user may see
      */
-    protected function acceptedGedcom(GedcomRecord|null $record, string $kind): string
+    protected function acceptedGedcom(GedcomRecord|null $record, string $kind): array
     {
         if ($record === null || !$record->canShow()) {
             throw new ApiException(404, $kind . ' not found.');
         }
 
-        // Hidden returns the stored text without pending edits; canShow() above
-        // has already checked the acting user's access.
-        $gedcom = $record->privatizeGedcom(AccessLevel::Hidden);
+        // Hidden returns the stored text without pending edits or privacy filtering.
+        $stored = $record->privatizeGedcom(AccessLevel::Hidden);
 
-        if ($gedcom === '') {
+        if ($stored === '') {
             throw new ApiException(404, $kind . ' exists only as a pending change.');
         }
 
-        return $gedcom;
+        // Rebuild the record from the accepted text alone, then apply the user's
+        // fact-level and linked-record privacy to it.
+        $class    = $record::class;
+        $accepted = new $class($record->xref(), $stored, null, $record->tree());
+        $visible  = $accepted->privatizeGedcom(Auth::accessLevel($record->tree()));
+
+        if ($visible === '') {
+            throw new ApiException(404, $kind . ' not found.');
+        }
+
+        return ['stored' => $stored, 'visible' => $visible];
     }
 
     /**
