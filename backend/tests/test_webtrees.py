@@ -181,3 +181,57 @@ def test_snapshot_cache_expires():
     now[0] = 11
     cache.get(client, "family")
     assert len(seen) == 2 * calls
+
+
+class FakeGeocoder:
+    """Stands in for GeocodingService: no network, records lookups."""
+    lookups: list[str] = []
+    saved = 0
+
+    def __init__(self, cache_path):
+        self.cache = {"Known, Wisconsin, USA": [43.0, -89.0]}
+
+    def geocode(self, place):
+        FakeGeocoder.lookups.append(place)
+        self.cache[place] = None if "Nowhere" in place else [40.0, -86.0]
+        return self.cache[place]
+
+    def save_cache(self):
+        FakeGeocoder.saved += 1
+
+
+def test_tree_places_collects_individual_and_family_places():
+    from app.services.tree_places import tree_places
+    snap = {"individuals": [{"facts": [{"place": "B, X, USA"}, {"place": None}]}],
+            "families": [{"facts": [{"place": "A, X, USA"}, {"place": "B, X, USA"}]}]}
+    assert tree_places(snap) == ["A, X, USA", "B, X, USA"]
+
+
+def test_place_locator_reports_cache_and_looks_up_only_when_asked():
+    from app.services.tree_places import PlaceLocator
+    FakeGeocoder.lookups = []
+    locator = PlaceLocator("unused", service_factory=FakeGeocoder)
+    places = ["Known, Wisconsin, USA", "New, Indiana, USA", "Nowhere, Ohio, USA"]
+    status = locator.status(places)
+    assert status["places"] == {"Known, Wisconsin, USA": [43.0, -89.0]}
+    assert status["unlocated"] == ["New, Indiana, USA", "Nowhere, Ohio, USA"]
+    assert FakeGeocoder.lookups == []
+    locator.locate(places)
+    locator._thread.join(timeout=5)
+    assert FakeGeocoder.lookups == ["New, Indiana, USA", "Nowhere, Ohio, USA"]
+    done = locator.status(places)
+    assert done["unlocated"] == [] and done["places"]["Nowhere, Ohio, USA"] is None
+    assert done["places"]["New, Indiana, USA"] == [40.0, -86.0] and not done["locating"]
+
+
+def test_locate_route_needs_the_workspace_header(monkeypatch):
+    from app.services.tree_places import PlaceLocator
+    from app.services.webtrees_snapshot import SnapshotCache
+    monkeypatch.setattr(router_module, "snapshot_cache", SnapshotCache())
+    monkeypatch.setattr(router_module, "place_locator", PlaceLocator("unused", service_factory=FakeGeocoder))
+    transport, _ = snapshot_webtrees()
+    c = api(monkeypatch, WebtreesClient("http://wt", TOKEN, transport=transport))
+    assert c.get("/api/webtrees/trees/family/geo").json()["unlocated"] == []
+    assert c.post("/api/webtrees/trees/family/geo/locate").status_code == 403
+    ok = c.post("/api/webtrees/trees/family/geo/locate", headers={"X-Research-Workspace": "research-v1"})
+    assert ok.status_code == 200

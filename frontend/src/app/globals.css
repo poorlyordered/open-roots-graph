@@ -66,12 +66,3 @@ body {
   color: var(--foreground);
   min-height: 100%;
 }
-
-.legacy .leaflet-container { background: #0a0a1a !important; }
-.legacy .leaflet-control-zoom a {
-  background: var(--surface) !important;
-  color: var(--foreground) !important;
-  border-color: var(--border) !important;
-}
-.legacy .leaflet-control-attribution { background: rgba(10, 10, 26, 0.8) !important; color: #666 !important; }
-.legacy .leaflet-control-attribution a { color: #888 !important; }

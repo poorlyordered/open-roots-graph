@@ -1,6 +1,5 @@
 import type { Metadata } from "next"
 import { IBM_Plex_Mono, Inter, Source_Serif_4 } from "next/font/google"
-import "leaflet/dist/leaflet.css"
 import "./globals.css"
 import Sidebar from "@/components/layout/Sidebar"
 import TopBar from "@/components/layout/TopBar"
