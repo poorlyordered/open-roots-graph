@@ -9,13 +9,6 @@ class StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-class RunRequest(StrictModel):
-    goal: Literal["resolve_birth", "research_plan", "find_sources"]
-    web_search: bool = False
-    model: str | None = Field(default=None, max_length=81)
-    reasoning_effort: str | None = Field(default=None, max_length=12)
-
-
 class SourceDraft(StrictModel):
     key: str = Field(min_length=1, max_length=80)
     title: str = Field(min_length=1, max_length=250)
@@ -27,8 +20,6 @@ class SourceDraft(StrictModel):
     @field_validator("url")
     @classmethod
     def public_url(cls, value):
-        if value == "synthetic://example/birth-ledger":
-            return value
         url = urlsplit(value)
         host = url.hostname or ""
         if url.scheme != "https" or not host or url.username or url.password or url.port not in (None, 443):
@@ -65,11 +56,6 @@ class ResearchResult(StrictModel):
     sources: list[SourceDraft] = Field(max_length=15)
     findings: list[FindingDraft] = Field(min_length=1, max_length=20)
     proposals: list[ProposalDraft] = Field(max_length=8)
-
-
-class ReviewRequest(StrictModel):
-    expected_revision: int = Field(ge=0)
-    confirmed: Literal[True]
 
 
 class NoteRequest(StrictModel):

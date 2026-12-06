@@ -7,7 +7,6 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from app.research.fixture import GOALS, PERSON, SOURCE
 from app.research.models import ResearchResult
 
 
@@ -64,9 +63,6 @@ class CodexRunner:
             args[-1:-1] = ["--model", model]
         return args
 
-    def run(self, goal, web_search, model=None, reasoning_effort="low"):
-        return self._execute(self.prompt(goal, web_search), web_search, model, reasoning_effort)
-
     def run_real(self, context, goal, web_search, model=None, reasoning_effort="low"):
         return self._execute(self.real_prompt(context, goal, web_search), web_search, model, reasoning_effort)
 
@@ -99,27 +95,6 @@ class CodexRunner:
             match = re.search(r'(?m)^model:\s*(\S+)', (base/'stderr.log').read_text())
             self.last_metadata = {'requested_model': model or 'default', 'model': match.group(1) if match else model or 'Codex CLI default', 'reasoning_effort': reasoning_effort}
             return ResearchResult.model_validate_json((workspace/'result.json').read_text())
-
-    @staticmethod
-    def prompt(goal, web_search):
-        return '\n'.join([
-            'You are the Open Roots genealogy research assistant working ONLY with fictional training data.',
-            'Return JSON matching the supplied schema. Do not execute commands, access local files, use connectors, or modify data.',
-            'Only the fixed fixture below is available. Do not infer real identities. No arbitrary SQL or Cypher is accepted.',
-            'Goal: '+GOALS[goal],
-            ('Only resolve_birth may propose a birth refinement.' if goal == 'resolve_birth' else 'Return proposals as an empty array. This run is for planning or source discovery only.'),
-            'Person: '+json.dumps(PERSON),
-            'Bundled fictional source: '+json.dumps(SOURCE),
-            'All sources must include key, title, url, repository, record_locator and relevance. Use demo-ledger for the bundled source.',
-            'Findings need kind, text, source_keys. Distinguish observation, hypothesis, conflict and next_step.',
-            'Proposals need field, value, rationale, confidence and source_keys. Only the bundled source can support edits to birth_date or birth_place.',
-            'Use 1900-01-01 for a refined birth_date. Never propose unsupported death information, merges or relationship edits.',
-            'Confidence is a qualitative judgment, not proof. Findings and proposals are unreviewed drafts; never claim a change was saved.',
-            ('Use web search for general genealogy research guides and useful record collections. Record exact public HTTPS URLs of relevant sources you find. '
-             'Never treat web guides or searches as evidence about this fictional person. Do not invent URLs or record citations. '
-             'External sources will be saved as unverified leads for the user to inspect.'
-             if web_search else 'Web research is disabled. Do not add external sources or claim to have consulted websites. Use only demo-ledger.'),
-        ])
 
     @staticmethod
     def real_prompt(context, goal, web_search):
