@@ -76,7 +76,7 @@ Open http://127.0.0.1:3000 on the same computer. The frontend proxies `/api` to 
 
 ## Genealogy Research Bot
 
-The Research Assistant page (`/assistant`) supports the synthetic training workspace and selected deceased ancestors from your real tree. It uses the locally signed-in Codex subscription with selectable model and reasoning effort, a context preview, findings notebook, source register, reviewed edit proposals, and audit history with undo. Real-tree edits require checking the original cited records and explicitly approving the exact change. See [the research bot guide](docs/research-bot.md) for privacy boundaries, supported edits, and validation.
+The Research Assistant page (`/assistant`) researches selected deceased ancestors from your real tree. It uses the locally signed-in Codex subscription with selectable model and reasoning effort, a context preview, findings notebook, source register, reviewed edit proposals, and audit history with undo. Real-tree edits require checking the original cited records and explicitly approving the exact change. See [the research bot guide](docs/research-bot.md) for privacy boundaries, supported edits, and validation.
 
 ## Privacy
 

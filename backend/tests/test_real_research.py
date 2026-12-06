@@ -155,7 +155,7 @@ def test_real_http_preview_confirmation_source_review_and_undo(store):
     app=FastAPI();app.include_router(router)
     app.dependency_overrides[get_real_store]=lambda:store
     app.dependency_overrides[get_runner]=lambda:Runner()
-    headers={'X-Research-Workspace':'synthetic-v1'};base='/api/research/real/people/test-person'
+    headers={'X-Research-Workspace':'research-v1'};base='/api/research/real/people/test-person'
     with TestClient(app) as client:
         preview=client.get(base+'/preview').json()
         body={'goal':'investigate','web_search':True,'confirmed_deceased':True,'confirmed_sharing':True,

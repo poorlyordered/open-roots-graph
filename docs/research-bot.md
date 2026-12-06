@@ -1,6 +1,6 @@
 # Genealogy Research Bot
 
-Open `/assistant` in the local app. Choose **Synthetic training example** or **My family tree — deceased ancestors**. Both use the existing ChatGPT sign-in in Codex CLI, not an OpenAI API key or OpenRouter.
+Open `/assistant` in the local app. Choose a deceased ancestor from your family tree. Research uses the existing ChatGPT sign-in in Codex CLI, not an OpenAI API key or OpenRouter.
 
 ## Model and reasoning controls
 
@@ -32,9 +32,7 @@ The latest unchanged edit can be undone from Change history. Undo restores the p
 
 Summaries, findings and proposals are drafts until reviewed. Findings distinguish observations, hypotheses, conflicts and next steps. Sources retain URLs, repositories, locators, relevance, and when they were added. This date is not a claim that the content was independently verified. Research notebooks and manually added sources remain local and are not included in model prompts.
 
-Real research is stored under Git-ignored `data/research-real/`; synthetic work remains separately under `data/research-synthetic/`. Real runs, notes, proposals and sources are scoped to the selected person. Model preferences are in `data/research-settings.json`. The page currently displays the latest 200 entries per category and person.
-
-The synthetic workspace remains available for training and validation. It uses a fictional person and bundled fictional ledger; approvals there only affect a separate SQLite profile, never the real graph.
+Research is stored under Git-ignored `data/research-real/`. Real runs, notes, proposals and sources are scoped to the selected person. Model preferences are in `data/research-settings.json`. The page currently displays the latest 200 entries per category and person.
 
 ## Subscription worker and privacy
 

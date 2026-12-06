@@ -8,7 +8,7 @@ from scripts.import_tree import normalize_place
 class RealResearchStore(ResearchStore):
     def __init__(self, path, graph):
         self.graph = graph
-        super().__init__(path, synthetic=False)
+        super().__init__(path)
 
     def snapshot_for(self, person_id):
         profile = self.graph.profile(person_id)
@@ -48,7 +48,7 @@ class RealResearchStore(ResearchStore):
                 raise WorkspaceError('The profile changed during research. Refresh and run research again.')
             mapping = {}
             for source in result.sources:
-                if source.key in mapping or source.url.startswith('synthetic:') or not run['web_search']:
+                if source.key in mapping or not run['web_search']:
                     raise WorkspaceError('Invalid or unexpected research source.')
                 source_id=uid();mapping[source.key]=source_id
                 self.put(db,'sources',{**source.model_dump(),'id':source_id,'person_id':person_id,'run_id':run_id,

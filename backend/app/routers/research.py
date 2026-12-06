@@ -5,41 +5,29 @@ from threading import Lock
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Request, Query
 
 from app.research.codex_runner import CodexRunner, CodexUnavailable
-from app.research.models import NoteRequest, ReviewRequest, RunRequest, SourceRequest, ModelPreferenceRequest, RealRunRequest, RealReviewRequest, SourceVerificationRequest
-from app.research.store import ResearchStore, WorkspaceError
+from app.research.models import NoteRequest, SourceRequest, ModelPreferenceRequest, RealRunRequest, RealReviewRequest, SourceVerificationRequest
+from app.research.store import WorkspaceError
 from app.research.settings import ModelSettings
 
 router = APIRouter(prefix='/api/research', tags=['research'])
-PRIVATE = Path(__file__).resolve().parents[3] / 'data' / 'research-synthetic'
-
-
-_store = None
-_store_lock = Lock()
-
-
-def get_store():
-    global _store
-    with _store_lock:
-        if _store is None:
-            _store = ResearchStore(PRIVATE / 'workspace.sqlite3')
-        return _store
+DATA = Path(__file__).resolve().parents[3] / 'data'
 
 
 @lru_cache
 def get_runner():
-    return CodexRunner(PRIVATE / 'runtime')
+    return CodexRunner(DATA / 'research-runtime')
 
 
 @lru_cache
 def get_settings():
-    return ModelSettings(PRIVATE.parent / 'research-settings.json')
+    return ModelSettings(DATA / 'research-settings.json')
 
 
 def mutation_header(request: Request, x_research_workspace: str = Header(default='')):
     origin = request.headers.get('origin')
     if origin and origin not in {'http://127.0.0.1:3000', 'http://localhost:3000', 'http://127.0.0.1:8000', 'http://localhost:8000'}:
         raise HTTPException(403, 'Research changes must originate from the local app.')
-    if x_research_workspace not in {'research-v1','synthetic-v1'}:
+    if x_research_workspace != 'research-v1':
         raise HTTPException(403, 'A research workspace action header is required.')
 
 
@@ -48,63 +36,6 @@ def guarded(function, *args):
         return function(*args)
     except WorkspaceError as exc:
         raise HTTPException(409, str(exc)) from exc
-
-
-def execute_run(store, runner, run):
-    try:
-        store.run_status(run['id'], 'running')
-        result = runner.run(run['goal'], run['web_search'], model=run.get('model'), reasoning_effort=run.get('reasoning_effort', 'low'))
-        store.finish_run(run['id'], result)
-        if hasattr(runner, 'last_metadata'):
-            store.run_metadata(run['id'], runner.last_metadata)
-    except CodexUnavailable as exc:
-        store.run_status(run['id'], 'failed', str(exc))
-    except Exception:
-        store.run_status(run['id'], 'failed', 'Research output could not be validated. No profile changes were applied.')
-
-
-@router.get('/workspace')
-def workspace(store=Depends(get_store), runner=Depends(get_runner)):
-    return {**store.snapshot(), 'codex': runner.status()}
-
-
-@router.post('/runs', status_code=202, dependencies=[Depends(mutation_header)])
-def start_run(body: RunRequest, tasks: BackgroundTasks, store=Depends(get_store), runner=Depends(get_runner), settings=Depends(get_settings)):
-    if not runner.status()['available']:
-        raise HTTPException(503, 'Sign in to Codex with ChatGPT on Powerstation before starting research.')
-    options = guarded(settings.resolve, body.model, body.reasoning_effort)
-    run = guarded(store.begin_run, body.goal, body.web_search)
-    store.run_metadata(run['id'], options); run.update(options)
-    tasks.add_task(execute_run, store, runner, run)
-    return run
-
-
-@router.post('/proposals/{proposal_id}/approve', dependencies=[Depends(mutation_header)])
-def approve(proposal_id: str, body: ReviewRequest, store=Depends(get_store)):
-    return guarded(store.review, proposal_id, 'approve', body.expected_revision)
-
-
-@router.post('/proposals/{proposal_id}/reject', dependencies=[Depends(mutation_header)])
-def reject(proposal_id: str, store=Depends(get_store)):
-    return guarded(store.review, proposal_id, 'reject')
-
-
-@router.post('/history/{history_id}/undo', dependencies=[Depends(mutation_header)])
-def undo(history_id: str, body: ReviewRequest, store=Depends(get_store)):
-    return guarded(store.undo, history_id, body.expected_revision)
-
-
-@router.post('/notes', status_code=201, dependencies=[Depends(mutation_header)])
-def add_note(body: NoteRequest, store=Depends(get_store)):
-    return store.add_note(body.text)
-
-
-@router.post('/sources', status_code=201, dependencies=[Depends(mutation_header)])
-def add_source(body: SourceRequest, store=Depends(get_store)):
-    if body.url.startswith('synthetic:'):
-        raise HTTPException(422, 'Use a public HTTPS URL for an additional source.')
-    return store.add_source(body)
-
 
 
 @router.get('/settings')
@@ -128,7 +59,7 @@ def get_real_store():
     from app.research.real_store import RealResearchStore
     with _real_store_lock:
         if _real_store is None:
-            _real_store = RealResearchStore(PRIVATE.parent / 'research-real' / 'workspace.sqlite3', ResearchGraph(get_driver()))
+            _real_store = RealResearchStore(DATA / 'research-real' / 'workspace.sqlite3', ResearchGraph(get_driver()))
         return _real_store
 
 
@@ -253,5 +184,4 @@ def real_note(person_id: str,body: NoteRequest,store=Depends(get_real_store)):
 
 @router.post('/real/people/{person_id}/sources',status_code=201,dependencies=[Depends(mutation_header)])
 def real_source(person_id: str,body: SourceRequest,store=Depends(get_real_store)):
-    if body.url.startswith('synthetic:'):raise HTTPException(422,'Use a public HTTPS record URL.')
     return guarded(store.add_person_source,person_id,body)
