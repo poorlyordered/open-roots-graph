@@ -17,6 +17,8 @@ class Settings(BaseSettings):
     openrouter_model: str = "anthropic/claude-sonnet-4"
     api_auth_token: str = ""
     require_api_auth: bool = False
+    webtrees_url: str = ""
+    webtrees_api_token: str = ""
 
     model_config = {"env_file": str(_ENV_FILE), "env_file_encoding": "utf-8", "extra": "ignore"}
 

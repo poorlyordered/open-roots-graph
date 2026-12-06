@@ -119,6 +119,8 @@ The report includes structured findings plus automatic and review-only fix propo
 
 webtrees holds the decided family tree; open-roots-graph is the research workspace. [webtrees-module/](webtrees-module/README.md) is a webtrees module that gives open-roots-graph token-protected, read-only JSON access to webtrees records, with Ancestry IDs kept.
 
+To connect the backend, set `WEBTREES_URL` (the webtrees base address, for example `http://127.0.0.1:18084`) and `WEBTREES_API_TOKEN` (the module's token). The backend then serves read-only `/api/webtrees/...` routes: `status`, `trees`, `trees/{tree}`, `trees/{tree}/search?q=`, and single individuals, families and sources. `/api/webtrees/status` reports whether webtrees is configured and reachable.
+
 ## Project Structure
 
 ```text

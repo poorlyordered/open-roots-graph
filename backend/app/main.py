@@ -6,7 +6,7 @@ from app.dependencies import lifespan
 from app.private_api import PrivateAPIAuth
 from app.routers import (
     individuals, places, migration, graph, evidence, assistant,
-    timeline, pedigree, stats, research_priority, quality, research,
+    timeline, pedigree, stats, research_priority, quality, research, webtrees,
 )
 
 app = FastAPI(
@@ -37,6 +37,7 @@ app.include_router(stats.router)
 app.include_router(research_priority.router)
 app.include_router(quality.router)
 app.include_router(research.router)
+app.include_router(webtrees.router)
 
 
 @app.get("/api/health")
