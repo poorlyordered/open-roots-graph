@@ -155,12 +155,20 @@ export function placeLevel(p: string | null | undefined): "town" | "county" | "s
   return "state"
 }
 
+// Country names seen at the end of places. Historical ones count: places are written as at the time.
+const COUNTRIES = new Set([
+  "USA", "Canada", "Mexico", "England", "Scotland", "Wales", "Ireland", "Northern Ireland", "United Kingdom",
+  "Germany", "Prussia", "Bavaria", "Austria", "Austria-Hungary", "Hungary", "Switzerland", "France", "Netherlands",
+  "Belgium", "Luxembourg", "Denmark", "Norway", "Sweden", "Finland", "Poland", "Russia", "Bohemia", "Czechoslovakia",
+  "Italy", "Spain", "Portugal", "Greece", "British Colonies", "Australia", "New Zealand",
+])
+
 /** Ways a place differs from the house style in docs/name-rules.md. */
 export function placeProblems(p: string): string[] {
   const parts = placeParts(p)
   const out: string[] = []
   if (parts[parts.length - 1] === "USA" && parts.length === 4 && !/ (County|Parish|Borough)$/.test(parts[1])) out.push("County not written out")
-  if (parts[parts.length - 1] !== "USA" && parts.length >= 2) out.push("No country")
+  if (parts.length >= 2 && !COUNTRIES.has(parts[parts.length - 1])) out.push("No country")
   if (/ - |\(|\)/.test(p)) out.push("Extra text in the place")
   return out
 }
@@ -395,4 +403,73 @@ export function homePerson(t: TreeIndex): Individual | undefined {
 
 export function setHomePerson(xref: string) {
   window.localStorage.setItem(HOME_KEY, xref)
+}
+
+// ---------- generations and households ----------
+
+/** Generation of each person relative to the home person: parents +1, children -1, spouses 0. */
+export function generations(t: TreeIndex, home: Individual): Map<string, number> {
+  const gen = new Map<string, number>([[home.xref, 0]])
+  const queue = [home]
+  while (queue.length) {
+    const p = queue.shift()!
+    const g = gen.get(p.xref)!
+    const visit = (q: Individual | undefined, d: number) => {
+      if (q && !gen.has(q.xref)) { gen.set(q.xref, g + d); queue.push(q) }
+    }
+    for (const f of parentsOf(t, p)) { visit(f.father, 1); visit(f.mother, 1) }
+    for (const s of spousesOf(t, p)) { visit(s.spouse, 0); s.children.forEach((c) => visit(c, -1)) }
+  }
+  return gen
+}
+
+/** Direct ancestors of a person through birth parents. */
+export function ancestorsOf(t: TreeIndex, i: Individual): Set<string> {
+  const out = new Set<string>()
+  const walk = (p: Individual, depth: number) => {
+    if (depth > 20) return
+    const f = birthFamily(t, p)
+    for (const q of [f?.father, f?.mother]) if (q && !out.has(q.xref)) { out.add(q.xref); walk(q, depth + 1) }
+  }
+  walk(i, 0)
+  return out
+}
+
+export type Household = { place: string; year: number; people: Individual[] }
+
+/** Residence records that put two or more people at the same place in the same year. */
+export function sharedResidences(t: TreeIndex): Household[] {
+  const map = new Map<string, Household>()
+  for (const p of t.people.values()) for (const f of p.facts) {
+    if ((f.tag !== "RESI" && f.tag !== "CENS") || !f.place) continue
+    const year = parseDate(f.date).year
+    if (year === null) continue
+    const key = `${f.place}|${year}`
+    const h = map.get(key) || { place: f.place, year, people: [] }
+    if (!h.people.includes(p)) h.people.push(p)
+    map.set(key, h)
+  }
+  return [...map.values()].filter((h) => h.people.length > 1).sort((a, b) => a.year - b.year)
+}
+
+export function allEvents(t: TreeIndex): { fact: Fact; people: Individual[] }[] {
+  const out: { fact: Fact; people: Individual[] }[] = []
+  for (const p of t.people.values()) for (const f of p.facts) out.push({ fact: f, people: [p] })
+  for (const fam of t.families.values()) {
+    const who = [fam.husband, fam.wife].map((x) => (x ? t.people.get(x) : undefined)).filter(Boolean) as Individual[]
+    for (const f of fam.facts) out.push({ fact: f, people: who })
+  }
+  return out
+}
+
+// ---------- recently opened people ----------
+
+const RECENT_KEY = "openroots.recentPeople"
+export function rememberPerson(xref: string) {
+  const list = recentPeople().filter((x) => x !== xref)
+  window.localStorage.setItem(RECENT_KEY, JSON.stringify([xref, ...list].slice(0, 8)))
+}
+export function recentPeople(): string[] {
+  if (typeof window === "undefined") return []
+  try { return JSON.parse(window.localStorage.getItem(RECENT_KEY) || "[]") } catch { return [] }
 }

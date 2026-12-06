@@ -1,14 +1,17 @@
 """Read-only access to the decided family tree held in webtrees."""
 from functools import lru_cache
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app.config import settings
 from app.services.webtrees_client import WebtreesClient, WebtreesError
+from app.services.tree_places import PlaceLocator, tree_places
 from app.services.webtrees_snapshot import SnapshotCache, SnapshotTooLarge
+from app.routers.research import mutation_header
 
 router = APIRouter(prefix="/api/webtrees", tags=["webtrees"])
 snapshot_cache = SnapshotCache()
+place_locator = PlaceLocator(settings.geocode_cache_path)
 
 
 @lru_cache
@@ -54,6 +57,27 @@ def get_snapshot(tree: str, refresh: bool = False):
         raise HTTPException(status_code=exc.status, detail=exc.message) from exc
     except SnapshotTooLarge as exc:
         raise HTTPException(status_code=413, detail=str(exc)) from exc
+
+
+def _snapshot(tree: str) -> dict:
+    try:
+        return snapshot_cache.get(get_client(), tree)
+    except WebtreesError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.message) from exc
+    except SnapshotTooLarge as exc:
+        raise HTTPException(status_code=413, detail=str(exc)) from exc
+
+
+@router.get("/trees/{tree}/geo")
+def get_geo(tree: str):
+    """Cached map coordinates for the tree's places. Never calls an outside service."""
+    return place_locator.status(tree_places(_snapshot(tree)))
+
+
+@router.post("/trees/{tree}/geo/locate", dependencies=[Depends(mutation_header)])
+def locate_places(tree: str):
+    """Start looking up the places that have no coordinates yet (OpenStreetMap, 1 a second)."""
+    return place_locator.locate(tree_places(_snapshot(tree)))
 
 
 @router.get("/trees/{tree}/search")

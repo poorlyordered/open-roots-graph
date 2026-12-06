@@ -2,14 +2,16 @@
 
 import Link from "next/link"
 import { useParams, useRouter, useSearchParams } from "next/navigation"
-import { Suspense, useState } from "react"
+import { Suspense, useEffect, useState } from "react"
 import { Button, Chip, Eyebrow, Page, PageHeader, Panel, SectionTitle, TreeState } from "@/components/ui"
 import {
   birthFamily, dateText, displayName, factCitationCount, factDetails, factLabel, homePerson, issuesOf, lifeSpan,
   lifeTimeline, parentsOf, placeShort, recordGaps, setHomePerson, siblingsOf, sourceKind, spousesOf, suggestFacts,
-  surnameOf, yearSpan, type Fact, type Individual, type TreeIndex,
+  parseDate, rememberPerson, surnameOf, yearSpan, type Fact, type Individual, type TreeIndex,
 } from "@/lib/tree"
 import { useTree } from "@/lib/useTree"
+import { loadGraphPerson } from "@/lib/graph"
+import type { IndividualDetail } from "@/lib/types"
 
 const TABS = [
   { id: "facts", label: "Facts" },
@@ -33,6 +35,8 @@ function PersonPage() {
   const router = useRouter()
   const { tree, error, reload } = useTree()
   const tab = (TABS.find((t) => t.id === params.get("tab"))?.id || "facts") as TabId
+  const known = !!tree?.people.has(xref)
+  useEffect(() => { if (known) rememberPerson(xref) }, [known, xref])
 
   if (!tree) return <Page><PageHeader title="Person" crumbs={[{ href: "/people", label: "People" }]} /><TreeState error={error} reload={reload} /></Page>
   const person = tree.people.get(xref)
@@ -119,12 +123,38 @@ function factStatus(tree: TreeIndex, person: Individual, f: Fact): { label: stri
   return { label: "Decided", tone: "ok" }
 }
 
+function graphValue(g: IndividualDetail | null | undefined, f: Fact): string | null {
+  if (!g) return null
+  const join = (...parts: (string | null | undefined)[]) => parts.filter(Boolean).join(" · ") || null
+  if (f.tag === "BIRT") return join(g.birth_date_raw, g.birth_place)
+  if (f.tag === "DEAT") return join(g.death_date_raw, g.death_place)
+  if (f.tag === "BURI") return join(g.burial_place)
+  if (f.tag === "RESI") {
+    const year = parseDate(f.date).year
+    const r = g.residences.find((x) => x.year === year)
+    return r ? join(r.date_raw || (r.year ? String(r.year) : null), r.place) : null
+  }
+  return null
+}
+
+function useGraphPerson(xref: string): IndividualDetail | null | undefined {
+  // undefined while loading, null when the graph has no such person or did not answer
+  const [g, setG] = useState<IndividualDetail | null | undefined>(undefined)
+  useEffect(() => {
+    let live = true
+    loadGraphPerson(xref).then((r) => { if (live) setG(r.data ?? null) }).catch(() => { if (live) setG(null) })
+    return () => { live = false }
+  }, [xref])
+  return g
+}
+
 function FactsTab({ tree, person }: { tree: TreeIndex; person: Individual }) {
+  const graph = useGraphPerson(person.xref)
   const marriages = spousesOf(tree, person).flatMap((s) => s.family.facts.map((f) => ({ f, spouse: s.spouse })))
   const rows = [...person.facts.map((f) => ({ f, spouse: undefined as Individual | undefined })), ...marriages]
   return (
     <>
-      {person.names.length > 1 && (
+      {(person.names.length > 1 || (graph && graph.name !== displayName(person))) && (
         <Panel className="p-4">
           <SectionTitle>Names</SectionTitle>
           <ul className="m-0 list-none p-0">
@@ -135,6 +165,7 @@ function FactsTab({ tree, person }: { tree: TreeIndex; person: Individual }) {
               </li>
             ))}
           </ul>
+          {graph && <div className="mt-1 border-t border-line-soft pt-2 text-xs text-muted">Research graph: <span className="font-mono">{graph.name}</span></div>}
         </Panel>
       )}
       <Panel className="overflow-x-auto">
@@ -144,6 +175,7 @@ function FactsTab({ tree, person }: { tree: TreeIndex; person: Individual }) {
               <th className="px-3.5 py-3 font-semibold">Fact</th>
               <th className="px-3.5 py-3 font-semibold">Date</th>
               <th className="px-3.5 py-3 font-semibold">Place and details</th>
+              <th className="px-3.5 py-3 font-semibold">Research graph</th>
               <th className="px-3.5 py-3 font-semibold">Sources</th>
               <th className="px-3.5 py-3 font-semibold">Status</th>
             </tr>
@@ -161,6 +193,7 @@ function FactsTab({ tree, person }: { tree: TreeIndex; person: Individual }) {
                     {!f.place && !(f.value && f.value !== "Y") && <span className="text-muted">—</span>}
                     {factDetails(f).map((d, i) => <div key={i} className="mt-1 whitespace-pre-line text-xs text-muted">{d.label}: {d.text}</div>)}
                   </td>
+                  <td className="px-3.5 py-3 font-mono text-xs leading-snug text-[#5A5E63]">{graph === undefined ? "…" : graphValue(graph, f) ?? <span className="font-sans text-muted">—</span>}</td>
                   <td className="px-3.5 py-3">{f.citations.length || <span className="text-muted">0</span>}</td>
                   <td className="px-3.5 py-3"><Chip tone={st.tone}>{st.label}</Chip></td>
                 </tr>
@@ -169,7 +202,7 @@ function FactsTab({ tree, person }: { tree: TreeIndex; person: Individual }) {
           </tbody>
         </table>
       </Panel>
-      <p className="m-0 text-xs text-muted">Facts as decided in webtrees. Research evidence from the graph will show beside each fact once the graph is linked to webtrees records.</p>
+      <p className="m-0 text-xs text-muted">The date, place and details are as decided in webtrees. Monospace text is the original value kept in the research graph{graph === null ? ", which did not answer or has no record of this person" : ""}.</p>
     </>
   )
 }

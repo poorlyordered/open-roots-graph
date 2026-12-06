@@ -5,20 +5,24 @@ import { usePathname } from "next/navigation"
 
 type Item = { href: string; label: string }
 const GROUPS: { title: string; items: Item[] }[] = [
+  { title: "WORK", items: [
+    { href: "/", label: "Research desk" },
+    { href: "/queue", label: "Queue" },
+    { href: "/review", label: "Review" },
+  ] },
   { title: "TREE", items: [
     { href: "/people", label: "People" },
     { href: "/tree", label: "Tree" },
     { href: "/sources", label: "Sources" },
     { href: "/places", label: "Places" },
   ] },
-  { title: "OLDER VIEWS", items: [
-    { href: "/", label: "Dashboard" },
-    { href: "/migration", label: "Migration map" },
-    { href: "/graph", label: "Network graph" },
+  { title: "EXPLORE", items: [
     { href: "/timeline", label: "Timeline" },
-    { href: "/evidence", label: "Evidence board" },
-    { href: "/quality", label: "Data quality" },
-    { href: "/research-priorities", label: "Research priorities" },
+    { href: "/migration", label: "Migration map" },
+    { href: "/network", label: "Network" },
+    { href: "/statistics", label: "Statistics" },
+  ] },
+  { title: "OLDER VIEWS", items: [
     { href: "/assistant", label: "Research assistant" },
   ] },
 ]
