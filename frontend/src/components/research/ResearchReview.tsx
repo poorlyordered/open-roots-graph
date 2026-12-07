@@ -57,8 +57,8 @@ export function ResearchReview({ onCount }: { onCount: (n: number) => void }) {
                 <tr key={p.id} className="border-t border-line-soft align-top">
                   <td className="px-3.5 py-3"><Link href={`/people/${p.xref}?tab=research`} className="font-semibold">{p.name ?? p.xref}</Link>
                     <div className="mt-1"><Chip tone={state.tone}>{state.label}</Chip></div></td>
-                  <td className="px-3.5 py-3"><div className="font-semibold">{FIELD_LABELS[p.field] ?? p.field}</div>
-                    <div className="font-mono text-xs"><span className="text-muted line-through">{p.before || "(empty)"}</span> → <strong>{p.after}</strong></div>
+                  <td className="px-3.5 py-3"><div className="font-semibold">{p.action === "cite" ? "Add citation · " : ""}{FIELD_LABELS[p.field] ?? p.field}</div>
+                    <div className="font-mono text-xs">{p.action === "cite" ? <strong>{p.after}</strong> : <><span className="text-muted line-through">{p.before || "(empty)"}</span> → <strong>{p.after}</strong></>}</div>
                     {CONFIDENCE_LABELS[p.confidence] && <div className="mt-1"><Chip tone={p.confidence === "proved" ? "ok" : "info"}>{CONFIDENCE_LABELS[p.confidence]}</Chip></div>}</td>
                   <td className="max-w-[280px] px-3.5 py-3 leading-snug text-ink-2">{p.rationale}</td>
                   <td className="px-3.5 py-3 text-xs">{ws ? <>{cited.map((s, n) => <div key={n}>{s?.title ?? "Missing source"}</div>)}

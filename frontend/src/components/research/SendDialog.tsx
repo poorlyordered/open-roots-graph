@@ -81,7 +81,7 @@ export function SendDialog({ xref, name, proposal, sources, mode, onDone, onClos
       <div role="dialog" aria-modal="true" aria-labelledby="send-title" onClick={(e) => e.stopPropagation()} className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-lg border border-line bg-panel p-5 text-[13px] shadow-lg">
         <h2 id="send-title" className="m-0 text-base font-semibold">{mode === "send" ? `Send to webtrees: ${label}` : `Revert: ${label}`} · {name}</h2>
         <p className="mb-3 mt-1 text-muted">
-          {mode === "send" ? <><span className="font-mono">{proposal.before || "(empty)"}</span> becomes <span className="font-mono font-semibold text-ink">{proposal.after}</span>. </> : "Puts back the fact as it was before this change and removes its note. "}
+          {mode === "send" ? (proposal.action === "cite" ? <>Keeps <span className="font-mono font-semibold text-ink">{proposal.after}</span> and adds the citation. </> : <><span className="font-mono">{proposal.before || "(empty)"}</span> becomes <span className="font-mono font-semibold text-ink">{proposal.after}</span>. </>) : "Puts back the fact as it was before this change and removes its note. "}
           This becomes a pending change. Nothing changes in the tree until you accept it in webtrees.
         </p>
 
