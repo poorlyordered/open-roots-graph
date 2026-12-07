@@ -73,7 +73,7 @@ export function reviewName(full: string): NameReview | null {
   }
 
   const nee = name.match(/^(.*?)\s+Nee\s+(\S+)(?:\s+\(([^)]+)\))?$/i)
-  if (nee) {
+  if (nee && !/[\\/]/.test(name)) {
     const before = splitFull(nee[1])
     const n = nick(before.given.replace(/\(([^)]+)\)/, '"$1"'))
     const out: ProposedName[] = [{ given: n.given, surname: nee[2], type: "birth", nick: n.nick }]
@@ -83,13 +83,15 @@ export function reviewName(full: string): NameReview | null {
   }
 
   const withoutNick = clean(name.replace(/"[^"]+"/, ""))
+  const severalNicks = (name.match(/"[^"]+"/g) || []).length > 1
   const otherPattern = /[\\/()]/.test(withoutNick) || MARKERS.test(withoutNick) || SUFFIX.test(withoutNick) || PREFIX.test(withoutNick)
-  if (/"[^"]+"/.test(name) && !otherPattern) {
+  if (/"[^"]+"/.test(name) && !otherPattern && !severalNicks) {
     const parts = splitFull(withoutNick)
     const n = nick(name)
     return { pattern: "Nickname in quotes", decided: true, proposal: [{ given: clean(n.given.replace(new RegExp(`\\s*${parts.surname}$`), "")), surname: parts.surname, type: null, nick: n.nick }] }
   }
 
+  if (severalNicks) return { pattern: "Several nicknames", decided: false, proposal: [], note: "Proposed rule: the first nickname goes to NICK, the others become AKA names." }
   if (/[\\/]/.test(name)) return { pattern: "Two forms (\\ or /)", decided: false, proposal: [], note: "Proposed rule: the first form is the main name, the others become AKA names." }
   if (MARKERS.test(name)) return { pattern: "Research marker in the name", decided: false, proposal: [], note: "Proposed rule: move the marker to the note." }
   if (/\(([^)]+)\)/.test(name)) return { pattern: "Text in parentheses", decided: false, proposal: [], note: "Could be a nickname, a maiden or married name, or an alias. Check the person's families." }
