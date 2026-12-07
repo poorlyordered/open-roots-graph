@@ -223,6 +223,11 @@ check('fact revert restores the birth and drops the note', "0 @I9@ INDI\n1 NAME 
 $drevert = FactEdit::revert($death['gedcom'], $fbefore, $death['gedcom']);
 check('fact revert removes an added death', $fbefore, $drevert['gedcom']);
 check('fact revert refused after a later change', true, str_starts_with(refused(static fn () => FactEdit::revert(str_replace('2 DATE 12 MAR 1850', '2 DATE 13 MAR 1850', $faccepted), $fbefore, $fedit['gedcom'])), '409'));
+// Two edits on one day with the same reason write identical notes.
+$second = FactEdit::apply($fedit['gedcom'], FactEdit::validChanges([['tag' => 'DEAT', 'date' => '1921']]), $cite, $fnote);
+check('second edit with an identical note recognised', true, FactEdit::isFactEdit($fedit['gedcom'], $second['gedcom']));
+$srevert = FactEdit::revert($second['gedcom'], $fedit['gedcom'], $second['gedcom']);
+check('second edit reverted, first note kept', $fedit['gedcom'], $srevert['gedcom']);
 check('fact revert refused for a name edit', true, str_starts_with(refused(static fn () => FactEdit::revert($edit['gedcom'], $before, $edit['gedcom'])), '409'));
 
 echo $failures === 0 ? "OK: {$checks} checks passed\n" : "{$failures} of {$checks} checks failed\n";

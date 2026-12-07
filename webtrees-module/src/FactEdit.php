@@ -263,9 +263,9 @@ final class FactEdit
         array_shift($after);
 
         $is_fact = static fn (string $block): bool => in_array(self::tag($block), self::TAGS, true);
-        $added   = array_values(array_filter(array_diff($after, $before), $is_fact));
-        $removed = array_values(array_filter(array_diff($before, $after), $is_fact));
-        $notes   = array_values(array_filter(array_diff($after, $before), static fn (string $block): bool => str_starts_with($block, self::NOTE_PREFIX)));
+        $added   = array_values(array_filter(self::extra($after, $before), $is_fact));
+        $removed = array_values(array_filter(self::extra($before, $after), $is_fact));
+        $notes   = array_values(array_filter(self::extra($after, $before), static fn (string $block): bool => str_starts_with($block, self::NOTE_PREFIX)));
 
         if ($added === [] || $notes === []) {
             throw new ApiException(409, 'This change is not an Open Roots fact edit.');
@@ -281,8 +281,14 @@ final class FactEdit
         $new_facts = [];
         $kept      = [];
 
+        // The same note may be on the record more than once (two edits on one day
+        // with the same reason): remove only as many copies as this edit added.
+        $notes_left = array_count_values($notes);
+
         foreach ($current as $block) {
-            if (in_array($block, $notes, true)) {
+            if (($notes_left[$block] ?? 0) > 0) {
+                $notes_left[$block]--;
+
                 continue;
             }
 
@@ -313,7 +319,7 @@ final class FactEdit
      */
     public static function isFactEdit(string $before, string $after): bool
     {
-        $added = array_diff(NameEdit::blocks(trim($after)), NameEdit::blocks(trim($before)));
+        $added = self::extra(NameEdit::blocks(trim($after)), NameEdit::blocks(trim($before)));
 
         foreach ($added as $block) {
             if (str_starts_with($block, self::NOTE_PREFIX)) {
@@ -322,6 +328,31 @@ final class FactEdit
         }
 
         return false;
+    }
+
+    /**
+     * The blocks of $after that are not in $before, counting repeats: a block that is
+     * in $before once and in $after twice was added once.
+     *
+     * @param list<string> $after
+     * @param list<string> $before
+     *
+     * @return list<string>
+     */
+    private static function extra(array $after, array $before): array
+    {
+        $left  = array_count_values($before);
+        $extra = [];
+
+        foreach ($after as $block) {
+            if (($left[$block] ?? 0) > 0) {
+                $left[$block]--;
+            } else {
+                $extra[] = $block;
+            }
+        }
+
+        return $extra;
     }
 
     /**
