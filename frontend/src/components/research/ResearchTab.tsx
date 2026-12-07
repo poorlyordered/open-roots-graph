@@ -116,8 +116,15 @@ function StartRun({ ws, xref, running, onStarted }: { ws: Workspace; xref: strin
   useEffect(() => {
     if (!open) return
     loadModels().then((c) => { setCatalog(c); setModel(c.preferences.model); setEffort(c.preferences.reasoning_effort) }).catch((e: Error) => setError(e.message))
+  }, [open])
+  // The context changes when, say, a found record is saved: preview it again, and ask
+  // again before sending it.
+  const contextVersion = ws.person.context_version
+  useEffect(() => {
+    if (!open) return
+    setSharing(false)
     loadPreview(xref).then(setPreview).catch((e: Error) => setError(e.message))
-  }, [open, xref])
+  }, [open, xref, contextVersion])
   const efforts = catalog?.models.find((m) => m.id === model)?.efforts ?? []
   const found = ws.sources.some((s) => s.origin === "lead_result")
   const limits = catalog?.limits
