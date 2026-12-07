@@ -43,7 +43,7 @@ function ReviewPage() {
   const placeRows = useMemo(() => (places || []).map((p) => {
     const problems = placeProblems(p.normalized)
     const level = placeLevel(p.normalized)
-    if (level === "state") problems.push("Only a state or country")
+    if (level === "state") problems.push("No town or county")
     return { p, problems }
   }).filter((x) => x.problems.length), [places])
 

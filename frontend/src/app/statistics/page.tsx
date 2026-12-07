@@ -85,7 +85,7 @@ export default function StatisticsPage() {
         <Panel className="flex-[1_1_360px] p-4">
           <SectionTitle>How exact are the facts?</SectionTitle>
           <Stack title="Dates" parts={[[s.prec.full, "Full date", "#0E5F5C"], [s.prec.month, "Month and year", "#4E8C88"], [s.prec.year, "Year only", "#9FC4C0"], [s.prec.about + s.prec.range, "About or range", "#E8C68E"], [s.prec.none, "No date", "#E7B0A0"]]} />
-          <Stack title="Places" parts={[[s.place.town, "Town", "#0E5F5C"], [s.place.county, "County only", "#9FC4C0"], [s.place.state, "State or country only", "#E8C68E"], [s.place.none, "No place", "#E7B0A0"]]} />
+          <Stack title="Places" parts={[[s.place.town, "Town", "#0E5F5C"], [s.place.county, "County only", "#9FC4C0"], [s.place.state, "No town or county", "#E8C68E"], [s.place.none, "No place", "#E7B0A0"]]} />
           <p className="mb-0 mt-3 text-xs text-muted">Year-only dates are mostly census residences, which is expected.</p>
         </Panel>
       </div>
