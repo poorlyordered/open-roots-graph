@@ -175,17 +175,20 @@ class RealResearchStore(ResearchStore):
             # Records the user found travel in the context, keyed record:<source id>.
             for record in run['context'].get('found_records') or []:
                 keys[record['key']] = record['key'].removeprefix('record:')
-            def ids(source_keys):
-                unknown = [key for key in source_keys if key not in keys]
-                if unknown:
-                    raise WorkspaceError(f'A finding or proposal cites an unknown source: {", ".join(unknown)[:120]}.')
-                return [keys[key] for key in source_keys]
+            # A model sometimes cites its own input (e.g. "webtrees_record.facts.BIRT") as a source.
+            # Such citations are dropped and noted, not allowed to sink the whole run.
+            unknown_citations = []
+            def ids(source_keys, where):
+                for key in source_keys:
+                    if key not in keys:
+                        unknown_citations.append({'where': where, 'key': key[:120]})
+                return [keys[key] for key in source_keys if key in keys]
             for source in result.sources:
                 self.put(db, 'sources', {**source.model_dump(), 'id': keys[source.key], 'person_id': person_id,
                                          'run_id': run_id, 'status': 'unverified_lead', 'created_at': now()})
             for finding in result.findings:
                 self.put(db, 'findings', {**finding.model_dump(exclude={'source_keys'}), 'id': uid(), 'person_id': person_id,
-                                          'run_id': run_id, 'source_ids': ids(finding.source_keys), 'created_at': now()})
+                                          'run_id': run_id, 'source_ids': ids(finding.source_keys, 'finding'), 'created_at': now()})
             may_propose = run['goal'] == 'evaluate' or (run['goal'] == 'investigate' and run['web_search'])
             if result.proposals and not may_propose:
                 raise WorkspaceError('Only documentary research and evaluation runs may propose changes.')
@@ -207,6 +210,11 @@ class RealResearchStore(ResearchStore):
                         dropped.append({'field': proposal.field, 'value': proposal.value, 'reason': 'Not a usable place.'})
                         continue
                     value = place['normalized']
+                source_ids = ids(proposal.source_keys, f'proposal {proposal.field}')
+                if not source_ids:
+                    dropped.append({'field': proposal.field, 'value': proposal.value,
+                                    'reason': 'It cites no source this run recorded.'})
+                    continue
                 action = getattr(proposal, 'action', 'change')
                 if action == 'change' and value == profile[proposal.field]:
                     continue  # Nothing to change.
@@ -216,19 +224,20 @@ class RealResearchStore(ResearchStore):
                     continue
                 self.put(db, 'proposals', {**proposal.model_dump(exclude={'value', 'source_keys'}), 'id': uid(),
                                            'person_id': person_id, 'xref': run['xref'], 'name': profile['name'], 'run_id': run_id,
-                                           'before': profile[proposal.field], 'after': value, 'source_ids': ids(proposal.source_keys),
+                                           'before': profile[proposal.field], 'after': value, 'source_ids': source_ids,
                                            'in_webtrees': profile['in_webtrees'], 'base_webtrees_version': profile['webtrees_version'],
                                            'status': 'pending', 'created_at': now()})
             for conflict in result.conflicts:
                 for row in conflict.evidence:
                     if row.source_key and row.source_key not in keys:
-                        raise WorkspaceError(f'A conflict cites an unknown source: {row.source_key[:120]}.')
+                        unknown_citations.append({'where': 'conflict', 'key': row.source_key[:120]})
             leads_added = self._add_leads(db, run, result)
             run.update(status='completed', summary=result.summary, completed_at=now(), leads_added=leads_added,
                        plan=result.plan.model_dump() if result.plan else None,
                        conflicts=[{**c.model_dump(), 'evidence': [{**row.model_dump(), 'source_id': keys.get(row.source_key)}
                                                                   for row in c.evidence]} for c in result.conflicts],
-                       searches=[search.model_dump() for search in result.searches], dropped_proposals=dropped)
+                       searches=[search.model_dump() for search in result.searches], dropped_proposals=dropped,
+                       unknown_citations=unknown_citations)
             self.save_run(db, run)
 
     # Leads: records a run located but could not read, for the user to follow up

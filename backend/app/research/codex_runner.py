@@ -203,6 +203,7 @@ class CodexRunner:
             'Do not research living relatives or infer relationships from a name match. Never invent records, citations, people, dates, places or facts.',
             'context.relatives (when present) holds deceased relatives\u2019 records (parents, siblings, spouses), for telling this person apart from others of the same name and for family, associates and neighbours (FAN) research. Never propose changes to them.',
             'context.found_records (when present) holds records the user located and transcribed. Each has a key such as "record:abc". Cite one by putting that key in source_keys or a conflict\u2019s source_key; do not repeat it under sources.',
+            'source_keys and a conflict\u2019s source_key may name only keys from your sources list or context.found_records. Never cite parts of the context (such as webtrees_record or research_graph) as sources: a finding that rests only on the supplied facts leaves source_keys empty and says so in its text.',
             f'Budget: at most {budget} web-search actions (searches and page opens together). The run is stopped and nothing is kept a few actions past that, so plan the searches, stop in time, and turn what is left into leads.',
             '',
             '## Output fields',
