@@ -8,7 +8,12 @@ People are keyed by their webtrees xref. The research graph names the same perso
 Research needs the webtrees record. The module answers 404 both for a person who is
 not there and for one its privacy rules hide, and the two cannot be told apart, so a
 404 refuses the run rather than reading the graph (which might hold a hidden, living
-person). Relatives are never included: some may be living.
+person).
+
+Relatives (parents, siblings, spouses) are included only when webtrees shows them to
+the API user and records their death: some relatives may be living, and a run must
+never receive a living person. Records the user found and pasted back are added as
+found_records, so a run can evaluate them.
 """
 from app.research.graph import version_of
 from app.research.store import WorkspaceError
@@ -17,6 +22,8 @@ from app.services.webtrees_client import WebtreesError
 FIELDS = {'birth_date': ('BIRT', 'date'), 'birth_place': ('BIRT', 'place'),
           'death_date': ('DEAT', 'date'), 'death_place': ('DEAT', 'place')}
 MAX_SOURCES = 15
+MAX_RELATIVES = 12
+RELATIVE_TAGS = ('BIRT', 'CHR', 'RESI', 'MARR', 'DEAT', 'BURI')
 
 
 def graph_id(xref):
@@ -65,7 +72,44 @@ def _graph_part(graph, xref):
         return None, None
 
 
-def person_context(xref, client, tree, graph):
+def _visible(client, tree, kind, xref):
+    try:
+        return client.get('trees', tree, kind, xref)
+    except WebtreesError as exc:
+        if exc.status in (403, 404):
+            return None
+        raise
+
+
+def _relatives(client, tree, record):
+    """Deceased parents, siblings and spouses, as role-tagged summaries."""
+    wanted = []
+    for link in record.get('child_of') or []:
+        family = _visible(client, tree, 'families', link.get('family') or '') if link.get('family') else None
+        if family:
+            wanted += [('parent', x) for x in (family.get('husband'), family.get('wife')) if x]
+            wanted += [('sibling', x) for x in family.get('children') or [] if x and x != record.get('xref')]
+    for family_xref in record.get('spouse_in') or []:
+        family = _visible(client, tree, 'families', family_xref)
+        if family:
+            wanted += [('spouse', x) for x in (family.get('husband'), family.get('wife')) if x and x != record.get('xref')]
+    relatives, seen = [], set()
+    for role, xref in wanted:
+        if xref in seen or len(relatives) >= MAX_RELATIVES:
+            continue
+        seen.add(xref)
+        person = _visible(client, tree, 'individuals', xref)
+        facts = (person or {}).get('facts') or []
+        if not person or _first(facts, 'DEAT') is None:
+            continue  # Not shown, or no recorded death: possibly living, so never sent.
+        names = person.get('names') or []
+        relatives.append({'role': role, 'name': names[0].get('display') if names else 'Unknown', 'sex': person.get('sex') or 'U',
+                          'facts': [{key: fact.get(key) for key in ('tag', 'date', 'place')}
+                                    for fact in facts if fact.get('tag') in RELATIVE_TAGS]})
+    return relatives
+
+
+def person_context(xref, client, tree, graph, found_records=None):
     """(profile, context). The profile is for the app; the context goes to the model."""
     record = _webtrees_record(client, tree, xref)
     graph_profile, graph_context = _graph_part(graph, xref)
@@ -81,5 +125,10 @@ def person_context(xref, client, tree, graph):
     context = {'webtrees_record': webtrees}
     if graph_context is not None:
         context['research_graph'] = graph_context
+    relatives = _relatives(client, tree, {**record, 'xref': xref})
+    if relatives:
+        context['relatives'] = relatives
+    if found_records:
+        context['found_records'] = found_records
     profile['context_version'] = version_of({'context': context, 'webtrees_version': profile['webtrees_version']})
     return profile, context

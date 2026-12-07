@@ -4,9 +4,11 @@ import re
 import threading
 from pathlib import Path
 
+from app.research import limits as run_limits
 from app.research.store import WorkspaceError
 
-EFFORTS = {'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'}
+# Research runs may use only these efforts (see limits.py).
+EFFORTS = set(run_limits.EFFORTS)
 
 
 class ModelSettings:
@@ -29,20 +31,28 @@ class ModelSettings:
             efforts = [{'value': entry['effort'], 'description': entry.get('description', '')}
                        for entry in model.get('supported_reasoning_levels', []) if entry.get('effort') in EFFORTS]
             if efforts:
-                default = model.get('default_reasoning_level', efforts[0]['value'])
+                values = [entry['value'] for entry in efforts]
+                default = model.get('default_reasoning_level')
+                if default not in values:
+                    default = run_limits.DEFAULT_EFFORT if run_limits.DEFAULT_EFFORT in values else values[0]
                 models.append({'id': slug, 'name': model.get('display_name', slug), 'efforts': efforts, 'default_effort': default})
         # Fail clearly for unknown named models; an uncached installation can still use CLI defaults.
         if not models:
             models = [{'id': 'default', 'name': 'Codex CLI default', 'efforts': [{'value':'low','description':'Low reasoning effort'}], 'default_effort':'low'}]
         return {'models': models, 'catalog_cached_at': payload.get('fetched_at'), 'default_model': models[0]['id']}
 
-    def resolve(self, model=None, effort=None):
-        catalog = self.catalog(); saved = {}
+    def _saved(self):
         try:
             saved = json.loads(self.path.read_text())
         except (OSError, ValueError):
-            pass
-        if not isinstance(saved, dict):saved = {}
+            return {}
+        return saved if isinstance(saved, dict) else {}
+
+    def limits(self):
+        return run_limits.merge(self._saved().get('limits'))
+
+    def resolve(self, model=None, effort=None):
+        catalog = self.catalog(); saved = self._saved()
         selected = model or saved.get('model') or catalog['default_model']
         entry = next((m for m in catalog['models'] if m['id'] == selected), None)
         if entry is None:
@@ -53,18 +63,30 @@ class ModelSettings:
         supported = [e['value'] for e in entry['efforts']]
         if level not in supported:
             if effort:
-                raise WorkspaceError('This reasoning effort is not supported by the selected model.')
+                raise WorkspaceError('Research runs use low, medium or high effort, as the selected model supports.')
             level = entry['default_effort']
         return {'model': selected, 'reasoning_effort': level}
 
     def snapshot(self):
-        return {**self.catalog(), 'preferences': self.resolve()}
+        return {**self.catalog(), 'preferences': self.resolve(), 'limits': self.limits()}
 
-    def save(self, model, effort):
-        selected = self.resolve(model, effort)
+    def _write(self, payload):
         with self.lock:
             self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
             temporary = self.path.with_suffix('.tmp')
-            temporary.write_text(json.dumps(selected)); temporary.chmod(0o600)
+            temporary.write_text(json.dumps(payload)); temporary.chmod(0o600)
             temporary.replace(self.path)
+
+    def save(self, model, effort):
+        selected = self.resolve(model, effort)
+        self._write({**self._saved(), **selected})
         return selected
+
+    def save_limits(self, limits):
+        """Store limit overrides. Values outside the allowed ranges are refused."""
+        try:
+            merged = run_limits.validate(limits)
+        except ValueError as exc:
+            raise WorkspaceError(str(exc)) from None
+        self._write({**self._saved(), 'limits': merged})
+        return merged

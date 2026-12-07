@@ -110,7 +110,7 @@ def method_dir(tmp_path):
     return folder
 
 
-PROPOSAL = {'field': 'birth_date', 'value': '1850-03-12', 'rationale': 'The register entry names Ada and her parents.',
+PROPOSAL = {'action': 'change', 'field': 'birth_date', 'value': '1850-03-12', 'rationale': 'The register entry names Ada and her parents.',
             'source_keys': ['r'], 'confidence': 'probable'}
 
 
@@ -175,7 +175,7 @@ def test_run_records_method_plan_and_searches_and_holds_proposals(store, method_
         assert response.status_code == 202, response.text
         run = response.json()
         assert run['method'] == 'GRA' and run['method_version'] == 'v0.0.1 Test Edition' and len(run['method_sha256']) == 64
-        assert run['schema_version'] == 2 and 'context' not in run
+        assert run['schema_version'] == 3 and 'context' not in run
         workspace = client.get('/api/research/people/I1/workspace').json()
     assert runner.calls[0][1].text.startswith('===== GRA file: SKILL.md')
     finished = workspace['runs'][0]

@@ -8,6 +8,7 @@ a withdraw (while pending) or a revert (once accepted), both through webtrees.
 import json
 import re
 
+from app.research.brief import lead_brief
 from app.research.context import FIELDS, graph_id, person_context
 from app.research.graph import date_properties
 from app.research.models import SCHEMA_VERSION
@@ -15,7 +16,12 @@ from app.research.store import ResearchStore, WorkspaceError, now, uid
 from app.services.webtrees_client import WebtreesError
 from scripts.import_tree import normalize_place
 
-TABLES = ['runs', 'sources', 'findings', 'proposals', 'notes']
+TABLES = ['runs', 'sources', 'findings', 'proposals', 'notes', 'leads']
+LEAD_STATES = {'open', 'in_progress', 'found', 'nothing_found', 'not_accessible', 'dismissed'}
+PRIORITY = {'high': 0, 'medium': 1, 'low': 2}
+MAX_FOUND_RECORDS = 10
+RECORD_FIELDS = ('title', 'url', 'repository', 'record_locator', 'transcription', 'source_type', 'information_type',
+                 'informant', 'identity_match')
 QUALIFIERS = {'ABT', 'CAL', 'EST', 'BEF', 'AFT', 'BET', 'AND', 'FROM', 'TO'}
 MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC']
 # Proposal states. 'sent': a pending change in webtrees. 'accepted' may be reverted;
@@ -51,8 +57,20 @@ class RealResearchStore(ResearchStore):
 
     # Reading
 
-    def context(self, xref):
-        return person_context(xref, self.client, self.tree, self.graph)
+    def context(self, xref, records=True):
+        """records=False skips the found records, for callers holding the database lock."""
+        found = self.found_records(graph_id(xref)) if records else None
+        return person_context(xref, self.client, self.tree, self.graph, found)
+
+    def found_records(self, person_id):
+        """Records the user found for this person, as a run sees them (newest first)."""
+        with self.db() as db:
+            rows = db.execute("SELECT payload FROM sources WHERE json_extract(payload,'$.person_id')=? "
+                              "AND json_extract(payload,'$.origin')='lead_result' ORDER BY rowid DESC LIMIT ?",
+                              (person_id, MAX_FOUND_RECORDS)).fetchall()
+        return [{'key': 'record:' + source['id'], **{field: source.get(field, '') for field in RECORD_FIELDS},
+                 'checked_by_user': source['status'] == 'verified_record'}
+                for source in (json.loads(row[0]) for row in rows)]
 
     def snapshot_for(self, xref):
         profile, _ = self.context(xref)
@@ -105,13 +123,36 @@ class RealResearchStore(ResearchStore):
 
     # Runs
 
-    def begin_real_run(self, xref, goal, web_search, expected_context_version, options, method, confirmed_deceased):
+    def runs_today(self):
+        day = now()[:10]
+        with self.db() as db:
+            return db.execute("SELECT COUNT(*) FROM runs WHERE substr(json_extract(payload,'$.created_at'),1,10)=?",
+                              (day,)).fetchone()[0]
+
+    def usage_today(self):
+        """Runs started today (UTC) and the web searches they made."""
+        day = now()[:10]
+        with self.db() as db:
+            runs = [json.loads(row[0]) for row in db.execute(
+                "SELECT payload FROM runs WHERE substr(json_extract(payload,'$.created_at'),1,10)=?", (day,))]
+        return {'day': day, 'runs': len(runs),
+                'web_searches': sum((run.get('usage') or {}).get('web_searches', 0) for run in runs),
+                'seconds': sum((run.get('usage') or {}).get('duration_seconds', 0) for run in runs)}
+
+    def begin_real_run(self, xref, goal, web_search, expected_context_version, options, method, confirmed_deceased,
+                       runs_per_day=None):
         profile, context = self.context(xref)
         if profile['context_version'] != expected_context_version:
             raise WorkspaceError('The person changed after the preview. Refresh it before starting research.')
+        if goal == 'evaluate' and not context.get('found_records'):
+            raise WorkspaceError('Paste a found record for this person before evaluating.')
         with self.db() as db:
             if db.execute("SELECT 1 FROM runs WHERE status IN ('queued','running')").fetchone():
                 raise WorkspaceError('A research run is already active.')
+            if runs_per_day is not None and db.execute(
+                    "SELECT COUNT(*) FROM runs WHERE substr(json_extract(payload,'$.created_at'),1,10)=?",
+                    (now()[:10],)).fetchone()[0] >= runs_per_day:
+                raise WorkspaceError(f'Today\u2019s limit of {runs_per_day} research runs is used up. It resets at midnight UTC.')
             run = {'id': uid(), 'person_id': profile['person_id'], 'xref': xref, 'goal': goal, 'web_search': web_search,
                    'context': context, 'base_profile': profile, 'webtrees_version': profile['webtrees_version'],
                    'context_version': profile['context_version'], 'schema_version': SCHEMA_VERSION,
@@ -128,9 +169,12 @@ class RealResearchStore(ResearchStore):
             person_id = run['person_id']; profile = run['base_profile']
             keys = {}
             for source in result.sources:
-                if source.key in keys or not run['web_search']:
+                if source.key in keys or source.key.startswith('record:') or not run['web_search']:
                     raise WorkspaceError('Invalid or unexpected research source.')
                 keys[source.key] = uid()
+            # Records the user found travel in the context, keyed record:<source id>.
+            for record in run['context'].get('found_records') or []:
+                keys[record['key']] = record['key'].removeprefix('record:')
             def ids(source_keys):
                 if any(key not in keys for key in source_keys):
                     raise WorkspaceError('A finding or proposal cites an unknown source.')
@@ -141,8 +185,9 @@ class RealResearchStore(ResearchStore):
             for finding in result.findings:
                 self.put(db, 'findings', {**finding.model_dump(exclude={'source_keys'}), 'id': uid(), 'person_id': person_id,
                                           'run_id': run_id, 'source_ids': ids(finding.source_keys), 'created_at': now()})
-            if result.proposals and (run['goal'] != 'investigate' or not run['web_search']):
-                raise WorkspaceError('Only documentary research runs may propose changes.')
+            may_propose = run['goal'] == 'evaluate' or (run['goal'] == 'investigate' and run['web_search'])
+            if result.proposals and not may_propose:
+                raise WorkspaceError('Only documentary research and evaluation runs may propose changes.')
             seen = set(); dropped = []
             for proposal in result.proposals:
                 if proposal.field in seen:
@@ -161,7 +206,12 @@ class RealResearchStore(ResearchStore):
                         dropped.append({'field': proposal.field, 'value': proposal.value, 'reason': 'Not a usable place.'})
                         continue
                     value = place['normalized']
-                if value == profile[proposal.field]:
+                action = getattr(proposal, 'action', 'change')
+                if action == 'change' and value == profile[proposal.field]:
+                    continue  # Nothing to change.
+                if action == 'cite' and value != profile[proposal.field]:
+                    dropped.append({'field': proposal.field, 'value': proposal.value,
+                                    'reason': 'A citation must be for the value webtrees holds.'})
                     continue
                 self.put(db, 'proposals', {**proposal.model_dump(exclude={'value', 'source_keys'}), 'id': uid(),
                                            'person_id': person_id, 'xref': run['xref'], 'name': profile['name'], 'run_id': run_id,
@@ -172,12 +222,91 @@ class RealResearchStore(ResearchStore):
                 for row in conflict.evidence:
                     if row.source_key and row.source_key not in keys:
                         raise WorkspaceError('A conflict cites an unknown source.')
-            run.update(status='completed', summary=result.summary, completed_at=now(),
+            leads_added = self._add_leads(db, run, result)
+            run.update(status='completed', summary=result.summary, completed_at=now(), leads_added=leads_added,
                        plan=result.plan.model_dump() if result.plan else None,
                        conflicts=[{**c.model_dump(), 'evidence': [{**row.model_dump(), 'source_id': keys.get(row.source_key)}
                                                                   for row in c.evidence]} for c in result.conflicts],
                        searches=[search.model_dump() for search in result.searches], dropped_proposals=dropped)
             self.save_run(db, run)
+
+    # Leads: records a run located but could not read, for the user to follow up
+
+    @staticmethod
+    def _lead_key(person_id, lead):
+        url = (lead.get('url') or '').strip().rstrip('/').lower()
+        return person_id + '|' + (url or ' '.join(lead['title'].lower().split()))
+
+    def _add_leads(self, db, run, result):
+        existing = {json.loads(row[0]).get('dedupe_key') for row in db.execute(
+            "SELECT payload FROM leads WHERE json_extract(payload,'$.person_id')=?", (run['person_id'],))}
+        added = 0
+        for draft in getattr(result, 'leads', None) or []:
+            lead = draft.model_dump()
+            key = self._lead_key(run['person_id'], lead)
+            if key in existing:
+                continue
+            existing.add(key)
+            self.put(db, 'leads', {**lead, 'id': uid(), 'person_id': run['person_id'], 'xref': run['xref'],
+                                   'name': run['base_profile']['name'], 'run_id': run['id'], 'dedupe_key': key,
+                                   'status': 'open', 'created_at': now()})
+            added += 1
+        return added
+
+    def leads(self, status=None, limit=200):
+        """Leads across people: high priority first, then oldest first. status=None lists all."""
+        with self.db() as db:
+            items = [json.loads(row[0]) for row in db.execute('SELECT payload FROM leads ORDER BY rowid')]
+        if status == 'active':
+            items = [item for item in items if item['status'] in ('open', 'in_progress')]
+        elif status:
+            items = [item for item in items if item['status'] == status]
+        return sorted(items, key=lambda item: (PRIORITY.get(item['priority'], 3), item['created_at']))[:limit]
+
+    @staticmethod
+    def _lead(db, person_id, lead_id):
+        row = db.execute('SELECT payload FROM leads WHERE id=?', (lead_id,)).fetchone()
+        if row is None:
+            raise WorkspaceError('Lead not found.')
+        lead = json.loads(row[0])
+        if lead['person_id'] != person_id:
+            raise WorkspaceError('Lead belongs to a different person.')
+        return lead
+
+    def set_lead_status(self, xref, lead_id, status):
+        with self.db() as db:
+            lead = self._lead(db, graph_id(xref), lead_id)
+            if lead['status'] not in ('open', 'in_progress', 'dismissed'):
+                raise WorkspaceError('This lead already has a result.')
+            lead.update(status=status, updated_at=now())
+            self.put(db, 'leads', lead)
+            return lead
+
+    def brief(self, xref, lead_id):
+        """The text to hand a browsing agent (Codex desktop or CLI) for one lead."""
+        profile, context = self.context(xref)
+        with self.db() as db:
+            lead = self._lead(db, profile['person_id'], lead_id)
+        return {'lead': lead, 'brief': lead_brief(lead, context['webtrees_record'], profile)}
+
+    def lead_result(self, xref, lead_id, result):
+        """Record what the user found. A found record joins the source register, unchecked."""
+        profile, _ = self.context(xref)
+        with self.db() as db:
+            lead = self._lead(db, profile['person_id'], lead_id)
+            if lead['status'] not in ('open', 'in_progress'):
+                raise WorkspaceError('This lead is closed. Reopen it to record another result.')
+            source = None
+            if result.outcome == 'found':
+                record = result.record.model_dump()
+                source = {**record, 'id': uid(), 'person_id': profile['person_id'], 'origin': 'lead_result', 'lead_id': lead_id,
+                          'key': 'lead', 'relevance': record['identity_match'], 'status': 'unverified_lead', 'created_at': now()}
+                self.put(db, 'sources', source)
+            lead.update(status=result.outcome, result={'searches': [search.model_dump() for search in result.searches],
+                                                       'notes': result.notes, 'source_id': source['id'] if source else None},
+                        completed_at=now())
+            self.put(db, 'leads', lead)
+            return {'lead': lead, 'source': source}
 
     # Sources and notes
 
@@ -255,7 +384,7 @@ class RealResearchStore(ResearchStore):
             cited = next((s for s in sources if s['id'] == body.source_id), None) if body.source_id else sources[0]
             if cited is None:
                 raise WorkspaceError('Cite one of the sources this proposal rests on.')
-            profile, _ = self.context(xref)
+            profile, _ = self.context(xref, records=False)
             if profile[proposal['field']] != proposal['before']:
                 raise WorkspaceError('This value changed in webtrees after the research. Research the person again.')
             tag, part = FIELDS[proposal['field']]

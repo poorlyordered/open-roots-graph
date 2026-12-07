@@ -2,13 +2,26 @@ from functools import lru_cache
 from pathlib import Path
 from threading import Lock
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Path as PathParam, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query, Request
+from fastapi import Path as PathParam
 
 from app.config import settings as app_settings
+from app.research import limits as run_limits
 from app.research.codex_runner import CodexRunner, CodexUnavailable
 from app.research.method import load_method, method_status
-from app.research.models import (ApproveRequest, ModelPreferenceRequest, NoteRequest, RejectRequest, RevertRequest,
-                                 RunRequest, SourceRequest, SourceVerificationRequest)
+from app.research.models import (
+    ApproveRequest,
+    LeadResult,
+    LeadStatusRequest,
+    LimitsRequest,
+    ModelPreferenceRequest,
+    NoteRequest,
+    RejectRequest,
+    RevertRequest,
+    RunRequest,
+    SourceRequest,
+    SourceVerificationRequest,
+)
 from app.research.settings import ModelSettings
 from app.research.store import WorkspaceError
 from app.services.webtrees_client import WebtreesError
@@ -54,6 +67,12 @@ def save_model_settings(body: ModelPreferenceRequest, settings=Depends(get_setti
     return guarded(settings.save, body.model, body.reasoning_effort)
 
 
+@router.post('/settings/limits', dependencies=[Depends(mutation_header)])
+def save_limits(body: LimitsRequest, settings=Depends(get_settings)):
+    """Override run limits (time and searches per effort, runs per day), within fixed ranges."""
+    return guarded(settings.save_limits, body.limits)
+
+
 _real_store = None
 _real_store_lock = Lock()
 XREF = PathParam(pattern=r'^[A-Za-z0-9:_.-]{1,20}$')
@@ -82,11 +101,11 @@ def forget_snapshot(tree):
     snapshot_cache.forget(tree)
 
 
-def execute_real_run(store, runner, run, method):
+def execute_real_run(store, runner, run, method, limits=None):
     try:
         store.run_status(run['id'], 'running')
         result = runner.run_real(run['context'], run['goal'], run['web_search'], method,
-                                 model=run['model'], reasoning_effort=run['reasoning_effort'])
+                                 model=run['model'], reasoning_effort=run['reasoning_effort'], limits=limits)
         store.finish_run(run['id'], result)
         if hasattr(runner, 'last_metadata'):
             store.run_metadata(run['id'], runner.last_metadata)
@@ -96,6 +115,11 @@ def execute_real_run(store, runner, run, method):
         store.run_status(run['id'], 'failed', str(exc))
     except Exception:
         store.run_status(run['id'], 'failed', 'Research output could not be validated. Nothing was sent to webtrees.')
+    finally:
+        # A stopped or failed run still used time and searches.
+        usage = getattr(runner, 'last_usage', None)
+        if usage:
+            store.run_metadata(run['id'], {'usage': usage})
 
 
 @router.get('/method')
@@ -108,6 +132,18 @@ def research_method(method_dir=Depends(get_method_dir)):
 def all_proposals(status: str | None = Query(default='pending', max_length=40), store=Depends(get_real_store)):
     """Proposals across people, for Review. status=all lists every one."""
     return {'data': store.proposals(None if status == 'all' else status)}
+
+
+@router.get('/leads')
+def all_leads(status: str | None = Query(default='active', max_length=40), store=Depends(get_real_store)):
+    """Leads across people, high priority first. status: active (open or in progress), all, or one state."""
+    return {'data': store.leads(None if status == 'all' else status)}
+
+
+@router.get('/usage')
+def usage(store=Depends(get_real_store), settings=Depends(get_settings)):
+    """Today's runs and web searches, against the limits."""
+    return {**store.usage_today(), 'limits': settings.limits()}
 
 
 @router.get('/people/{xref}/workspace')
@@ -129,9 +165,12 @@ def start_run(body: RunRequest, tasks: BackgroundTasks, xref: str = XREF, store=
         raise HTTPException(503, 'Sign in to Codex with ChatGPT on the API host before starting research.')
     options = guarded(settings.resolve, body.model, body.reasoning_effort)
     method = guarded(load_method, method_dir, options['reasoning_effort'])
-    run = guarded(store.begin_real_run, xref, body.goal, body.web_search, body.expected_context_version, options,
-                  method, body.confirmed_deceased)
-    tasks.add_task(execute_real_run, store, runner, run, method)
+    limits = settings.limits()
+    seconds, budget, hard_stop = run_limits.for_effort(limits, options['reasoning_effort'])
+    run = guarded(store.begin_real_run, xref, body.goal, body.web_search, body.expected_context_version,
+                  {**options, 'limits': {'seconds': seconds, 'budget': budget, 'hard_stop': hard_stop}},
+                  method, body.confirmed_deceased, limits['runs_per_day'])
+    tasks.add_task(execute_real_run, store, runner, run, method, run['limits'])
     return {k: v for k, v in run.items() if k not in ('context', 'base_profile')}
 
 
@@ -169,6 +208,23 @@ def revert(body: RevertRequest, proposal_id: str, xref: str = XREF, store=Depend
     if not body.dry_run:
         forget_snapshot(store.tree)
     return result
+
+
+@router.post('/people/{xref}/leads/{lead_id}/status', dependencies=[Depends(mutation_header)])
+def lead_status(body: LeadStatusRequest, lead_id: str, xref: str = XREF, store=Depends(get_real_store)):
+    return guarded(store.set_lead_status, xref, lead_id, body.status)
+
+
+@router.get('/people/{xref}/leads/{lead_id}/brief')
+def lead_brief(lead_id: str, xref: str = XREF, store=Depends(get_real_store)):
+    """The task text to paste into Codex (desktop or CLI) for this lead."""
+    return guarded(store.brief, xref, lead_id)
+
+
+@router.post('/people/{xref}/leads/{lead_id}/result', dependencies=[Depends(mutation_header)])
+def lead_result(body: LeadResult, lead_id: str, xref: str = XREF, store=Depends(get_real_store)):
+    """What the user found. A found record joins the source register, unchecked."""
+    return guarded(store.lead_result, xref, lead_id, body)
 
 
 @router.post('/people/{xref}/notes', status_code=201, dependencies=[Depends(mutation_header)])

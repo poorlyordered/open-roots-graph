@@ -19,7 +19,7 @@ class WorkspaceError(Exception):
 
 
 class ResearchStore:
-    """SQLite storage for research runs, sources, findings, proposals and notes."""
+    """SQLite storage for research runs, sources, findings, proposals, notes and leads."""
 
     def __init__(self, path: Path):
         self.path = path
@@ -32,6 +32,7 @@ class ResearchStore:
                 CREATE TABLE IF NOT EXISTS findings (id TEXT PRIMARY KEY, payload TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS proposals (id TEXT PRIMARY KEY, payload TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS notes (id TEXT PRIMARY KEY, payload TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS leads (id TEXT PRIMARY KEY, payload TEXT NOT NULL);
             """)
             # Runs interrupted by an API restart cannot silently stay active forever.
             for row in db.execute("SELECT payload FROM runs WHERE status IN ('queued','running')").fetchall():
@@ -55,7 +56,7 @@ class ResearchStore:
 
     @staticmethod
     def put(db, table, item, ignore=False):
-        assert table in {'sources', 'findings', 'proposals', 'notes'}
+        assert table in {'sources', 'findings', 'proposals', 'notes', 'leads'}
         op = 'INSERT OR IGNORE' if ignore else 'INSERT OR REPLACE'
         db.execute(f'{op} INTO {table} VALUES (?, ?)', (item['id'], json.dumps(item)))
 
