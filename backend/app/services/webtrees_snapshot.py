@@ -93,6 +93,10 @@ class SnapshotCache:
         self._locks: dict[str, threading.Lock] = {}
         self._guard = threading.Lock()
 
+    def forget(self, tree: str) -> None:
+        with self._guard:
+            self._entries.pop(tree, None)
+
     def get(self, client: WebtreesClient, tree: str, refresh: bool = False) -> dict:
         with self._guard:
             lock = self._locks.setdefault(tree, threading.Lock())

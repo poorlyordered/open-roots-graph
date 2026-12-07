@@ -7,9 +7,10 @@ import { Chip, Page, PageHeader, Panel, SectionTitle, TreeState } from "@/compon
 import { getConflicts, getPlaces, patchConflict } from "@/lib/api"
 import { loadGraphPeople, xrefOf } from "@/lib/graph"
 import { gedcomLines, nameText, reviewName, type NameReview } from "@/lib/names"
-import { displayName, placeLevel, placeProblems } from "@/lib/tree"
+import { displayName, placeLevel, placeProblems, type Individual as TreeIndividual } from "@/lib/tree"
 import type { Conflict, Individual as GraphIndividual, Place } from "@/lib/types"
 import { useTree } from "@/lib/useTree"
+import { changeState, loadSent, revertChange, saveSent, withdrawChange, writeNames, type NameWriteResult, type SentChange } from "@/lib/webtreesWrite"
 
 const KINDS = [
   { id: "names", label: "Names" },
@@ -51,7 +52,7 @@ function ReviewPage() {
 
   return (
     <Page>
-      <PageHeader title="Review" intro="Things in the research graph that need a decision before they go into webtrees. Nothing here changes webtrees until the write path exists." />
+      <PageHeader title="Review" intro="Things in the research graph that need a decision before they go into webtrees. Apply to webtrees sends a pending change; nothing reaches the tree until you accept it in webtrees." />
       <div role="tablist" aria-label="What to review" className="flex flex-wrap gap-1 border-b border-line">
         {KINDS.map((k) => (
           <button key={k.id} type="button" role="tab" aria-selected={kind === k.id} onClick={() => router.replace(k.id === "names" ? "/review" : `/review?kind=${k.id}`, { scroll: false })}
@@ -69,8 +70,70 @@ function ReviewPage() {
   )
 }
 
-function NamesReview({ rows }: { rows: { p: GraphIndividual; r: NameReview }[] }) {
-  const { tree } = useTree()
+type Row = { p: GraphIndividual; r: NameReview }
+type Dialog = { row: Row; w: TreeIndividual; mode: "apply" | "revert"; preview: NameWriteResult | null; busy: boolean; error: string | null }
+
+function NamesReview({ rows }: { rows: Row[] }) {
+  const { tree, reload } = useTree()
+  const [sent, setSent] = useState<Record<string, SentChange>>({})
+  const [dialog, setDialog] = useState<Dialog | null>(null)
+  const [message, setMessage] = useState<string | null>(null)
+  useEffect(() => { setSent(loadSent()) }, [])
+  const remember = (id: string, change: SentChange | null) => {
+    const next = { ...sent }
+    if (change) next[id] = change
+    else delete next[id]
+    setSent(next)
+    saveSent(next)
+  }
+  const request = (row: Row, w: TreeIndividual, dry_run: boolean) =>
+    writeNames(w.xref, { expected_version: w.version, names: row.r.proposal, original_text: row.p.name, review_note: row.r.note, dry_run })
+  const openApply = async (row: Row, w: TreeIndividual) => {
+    setMessage(null)
+    setDialog({ row, w, mode: "apply", preview: null, busy: true, error: null })
+    try { const preview = await request(row, w, true); setDialog((d) => d && { ...d, preview, busy: false }) } catch (e) { setDialog((d) => d && { ...d, busy: false, error: (e as Error).message }) }
+  }
+  const confirm = async () => {
+    if (!dialog) return
+    setDialog({ ...dialog, busy: true, error: null })
+    try {
+      const prior = sent[dialog.row.p.id]
+      const done = dialog.mode === "apply" ? await request(dialog.row, dialog.w, false) : await revertChange(prior.change_id, false)
+      remember(dialog.row.p.id, { change_id: done.change_id!, xref: dialog.w.xref, kind: dialog.mode === "apply" ? "names" : "revert" })
+      setMessage(`Sent to webtrees as pending change ${done.change_id}. Accept it in webtrees under Pending changes.`)
+      setDialog(null)
+      reload()
+    } catch (e) { setDialog({ ...dialog, busy: false, error: (e as Error).message }) }
+  }
+  const undo = async (row: Row, w: TreeIndividual) => {
+    const change = sent[row.p.id]
+    let previewing = false
+    setMessage(null)
+    try {
+      const state = await changeState(change.change_id)
+      if (state.status === "rejected") {
+        remember(row.p.id, null)
+        setMessage(`Change ${change.change_id} was already rejected in webtrees.`)
+      } else if (state.status === "pending") {
+        if (!window.confirm(`Withdraw pending change ${change.change_id}? webtrees marks it rejected.`)) return
+        await withdrawChange(change.change_id)
+        remember(row.p.id, null)
+        setMessage(`Withdrew change ${change.change_id}.`)
+        reload()
+      } else if (change.kind === "revert") {
+        remember(row.p.id, null)
+        setMessage(`The revert (change ${change.change_id}) is accepted; the old names are back.`)
+      } else {
+        previewing = true
+        setDialog({ row, w, mode: "revert", preview: null, busy: true, error: null })
+        const preview = await revertChange(change.change_id, true)
+        setDialog((d) => d && { ...d, preview, busy: false })
+      }
+    } catch (e) {
+      if (previewing) setDialog((d) => d && { ...d, busy: false, error: (e as Error).message })
+      else setMessage((e as Error).message)
+    }
+  }
   const [filter, setFilter] = useState<"decided" | "ask" | "all">("decided")
   const [done, setDone] = useState<Set<string>>(new Set())
   const [copied, setCopied] = useState<string | null>(null)
@@ -89,7 +152,7 @@ function NamesReview({ rows }: { rows: { p: GraphIndividual; r: NameReview }[] }
     if (w.names.length > 1) return { label: "Several names in webtrees, check them", tone: "open" as const }
     return { label: "In webtrees, not split", tone: "open" as const }
   }
-  const open = rows.filter((x) => !done.has(x.p.id) && state(x.p.id, x.r).tone !== "ok")
+  const open = rows.filter((x) => sent[x.p.id] || (!done.has(x.p.id) && state(x.p.id, x.r).tone !== "ok"))
   const shown = open.filter((x) => filter === "all" || (filter === "decided" ? x.r.decided : !x.r.decided))
   const copy = async (id: string, text: string) => { await navigator.clipboard.writeText(text); setCopied(id); setTimeout(() => setCopied(null), 1500) }
 
@@ -103,6 +166,7 @@ function NamesReview({ rows }: { rows: { p: GraphIndividual; r: NameReview }[] }
         ))}
         <span className="ml-auto text-xs text-muted">{rows.length - open.length} split as proposed or marked reviewed</span>
       </div>
+      {message && <p role="status" className="m-0 rounded-md bg-info-bg px-3 py-2 text-[13px] text-info-ink">{message}</p>}
       <Panel className="overflow-x-auto">
         <table className="w-full min-w-[860px] border-collapse text-[13px]">
           <thead>
@@ -123,9 +187,16 @@ function NamesReview({ rows }: { rows: { p: GraphIndividual; r: NameReview }[] }
                   <td className="px-3.5 py-3 font-mono text-xs leading-snug">{p.name}<div className="mt-0.5 font-sans text-muted">{p.birth_year ?? "?"}–{p.death_year ?? ""}</div></td>
                   <td className="px-3.5 py-3"><Chip tone={r.decided ? "ok" : "open"}>{r.pattern}</Chip>{r.note && <div className="mt-1 max-w-[240px] text-xs text-muted">{r.note}</div>}</td>
                   <td className="px-3.5 py-3 leading-snug">{r.proposal.length ? r.proposal.map((n, i) => <div key={i}>{nameText(n)} <span className="text-xs text-muted">{n.type ?? (i === 0 ? "shown name" : "")}</span></div>) : <span className="text-muted">Decide by hand</span>}</td>
-                  <td className="px-3.5 py-3">{w ? <Link href={`/people/${w.xref}`}>{displayName(w)}</Link> : null} <div className="mt-1"><Chip tone={st.tone}>{st.label}</Chip></div></td>
+                  <td className="px-3.5 py-3">{w ? <Link href={`/people/${w.xref}`}>{displayName(w)}</Link> : null} <div className="mt-1"><Chip tone={st.tone}>{st.label}</Chip></div>
+                    {sent[p.id] && <div className="mt-1"><Chip tone="info">{sent[p.id].kind === "revert" ? "Revert sent" : "Sent"} as change {sent[p.id].change_id}</Chip></div>}
+                    {w?.has_pending && !sent[p.id] && <div className="mt-1"><Chip tone="open">Pending change in webtrees</Chip></div>}</td>
                   <td className="whitespace-nowrap px-3.5 py-3 text-right">
                     {r.proposal.length > 0 && <button type="button" onClick={() => copy(p.id, gedcomLines(r.proposal))} className="mr-2 rounded-md border border-control bg-panel px-2.5 py-1 text-xs">{copied === p.id ? "Copied" : "Copy GEDCOM"}</button>}
+                    {w && sent[p.id] && <button type="button" onClick={() => undo({ p, r }, w)} className="mr-2 rounded-md border border-control bg-panel px-2.5 py-1 text-xs">Undo</button>}
+                    {w && !sent[p.id] && r.decided && r.proposal.length > 0 && st.tone !== "ok" && (
+                      <button type="button" disabled={w.has_pending} title={w.has_pending ? "Accept or reject the pending change in webtrees first" : "Preview, then send as a webtrees pending change"}
+                        onClick={() => openApply({ p, r }, w)} className="mr-2 rounded-md border border-accent bg-accent px-2.5 py-1 text-xs text-white disabled:opacity-50">Apply to webtrees</button>
+                    )}
                     <button type="button" onClick={() => mark(p.id)} className="rounded-md border border-control bg-panel px-2.5 py-1 text-xs">Mark reviewed</button>
                   </td>
                 </tr>
@@ -135,8 +206,42 @@ function NamesReview({ rows }: { rows: { p: GraphIndividual; r: NameReview }[] }
           </tbody>
         </table>
       </Panel>
-      <p className="m-0 text-xs text-muted">Patterns and rules come from docs/name-rules.md. Copy GEDCOM gives the NAME lines to paste in webtrees’ raw edit. Reviewed marks are kept in this browser only.</p>
+      <p className="m-0 text-xs text-muted">Patterns and rules come from docs/name-rules.md. Copy GEDCOM gives the NAME lines to paste in webtrees’ raw edit. Apply to webtrees shows the change first, then sends it as a pending change. Reviewed marks and sent changes are kept in this browser only.</p>
+      {dialog && <WriteDialog dialog={dialog} onConfirm={confirm} onClose={() => setDialog(null)} />}
     </>
+  )
+}
+
+function WriteDialog({ dialog, onConfirm, onClose }: { dialog: Dialog; onConfirm: () => void; onClose: () => void }) {
+  const { preview, busy, error, mode, row, w } = dialog
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape" && !busy) onClose() }
+    window.addEventListener("keydown", key)
+    return () => window.removeEventListener("keydown", key)
+  }, [busy, onClose])
+  const block = (lines: string[]) => <pre className="m-0 max-h-48 overflow-auto whitespace-pre-wrap rounded-md border border-line bg-plain-bg p-2 font-mono text-xs">{lines.join("\n") || "(none)"}</pre>
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => !busy && onClose()}>
+      <div role="dialog" aria-modal="true" aria-labelledby="write-title" onClick={(e) => e.stopPropagation()} className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-lg border border-line bg-panel p-5 text-[13px] shadow-lg">
+        <h2 id="write-title" className="m-0 text-base font-semibold">{mode === "apply" ? "Apply names to webtrees" : "Revert the name change"}: {displayName(w)}</h2>
+        <p className="mb-3 mt-1 text-muted">{mode === "apply" ? <>From <span className="font-mono">{row.p.name}</span>.</> : "Puts the old names back and removes the note."} This becomes a pending change. Nothing changes in the tree until you accept it in webtrees.</p>
+        {busy && !preview && <p role="status" className="text-muted">Asking webtrees for a preview…</p>}
+        {preview && (
+          <div className="grid gap-3">
+            <div><div className="mb-1 text-xs font-semibold text-muted">Names in webtrees now</div>{block(preview.old_names)}</div>
+            <div><div className="mb-1 text-xs font-semibold text-muted">Names after the change</div>{block(preview.new_names)}</div>
+            {preview.note && <div><div className="mb-1 text-xs font-semibold text-muted">Note added to the person</div>{block([preview.note])}</div>}
+            {!!preview.carried?.length && <p className="m-0 text-xs text-muted">{preview.carried.length} citation(s) or note(s) on the old names move to the first new name.</p>}
+            {!!preview.dropped?.length && <div><div className="mb-1 text-xs font-semibold text-muted">Lines on the old names that are replaced</div>{block(preview.dropped)}</div>}
+          </div>
+        )}
+        {error && <p role="alert" className="mb-0 mt-3 rounded-md bg-bad-bg px-3 py-2 text-bad-ink">{error}</p>}
+        <div className="mt-4 flex justify-end gap-2">
+          <button type="button" disabled={busy} onClick={onClose} className="rounded-md border border-control bg-panel px-3 py-1.5 text-xs">Cancel</button>
+          <button type="button" disabled={busy || !preview} onClick={onConfirm} className="rounded-md border border-accent bg-accent px-3 py-1.5 text-xs text-white disabled:opacity-50">{busy && preview ? "Sending…" : "Send as pending change"}</button>
+        </div>
+      </div>
+    </div>
   )
 }
 

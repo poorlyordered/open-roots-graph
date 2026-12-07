@@ -235,3 +235,127 @@ def test_locate_route_needs_the_workspace_header(monkeypatch):
     assert c.post("/api/webtrees/trees/family/geo/locate").status_code == 403
     ok = c.post("/api/webtrees/trees/family/geo/locate", headers={"X-Research-Workspace": "research-v1"})
     assert ok.status_code == 200
+
+
+# Name writes. The module turns each write into a webtrees pending change; these tests
+# check what the backend sends it and how it guards the route. Invented names only.
+HEADERS = {"X-Research-Workspace": "research-v1"}
+VERSION = "a" * 40
+NAME_BODY = {
+    "expected_version": VERSION,
+    "names": [{"given": "Mary", "surname": "Smith", "type": "birth", "nick": "Molly"},
+              {"given": "Mary", "surname": "Jones", "type": "married"}],
+    "original_text": "Mary (Molly) Jones Nee Smith",
+}
+
+
+def writing_webtrees(status=200, reply=None):
+    import json
+
+    def handler(request):
+        body = json.loads(request.content) if request.content else None
+        payload = reply if reply is not None else {"dry_run": (body or {}).get("dry_run", False), "status": "pending",
+                                                   "change_id": 7}
+        if status != 200:
+            payload = {"error": {"status": status, "message": "Refused by the module."}}
+        return httpx.Response(status, json=payload)
+
+    return fake_webtrees(handler)
+
+
+def test_client_sends_writes_with_a_json_body():
+    import json
+    transport, seen = writing_webtrees()
+    client = WebtreesClient("http://wt", TOKEN, transport=transport)
+    client.put("trees", "family", "individuals", "I1", "names", body={"dry_run": True})
+    client.delete("trees", "family", "changes", "7")
+    assert [r.method for r in seen] == ["PUT", "DELETE"]
+    assert seen[0].url.params["route"] == "/api/openroots/v1/trees/family/individuals/I1/names"
+    assert json.loads(seen[0].content) == {"dry_run": True}
+    assert seen[0].headers["authorization"] == f"Bearer {TOKEN}"
+
+
+@pytest.mark.parametrize("status,expected", [(409, 409), (422, 422), (403, 403), (401, 502), (500, 502)])
+def test_write_errors_reach_the_caller(monkeypatch, status, expected):
+    transport, _ = writing_webtrees(status=status)
+    c = api(monkeypatch, WebtreesClient("http://wt", TOKEN, transport=transport))
+    r = c.post("/api/webtrees/trees/family/individuals/I1/names", json=NAME_BODY, headers=HEADERS)
+    assert r.status_code == expected
+
+
+def test_name_write_needs_the_workspace_header_and_a_local_origin(monkeypatch):
+    transport, seen = writing_webtrees()
+    c = api(monkeypatch, WebtreesClient("http://wt", TOKEN, transport=transport))
+    route = "/api/webtrees/trees/family/individuals/I1/names"
+    assert c.post(route, json=NAME_BODY).status_code == 403
+    assert c.post(route, json=NAME_BODY, headers={**HEADERS, "Origin": "https://elsewhere.example"}).status_code == 403
+    assert seen == []
+
+
+def test_name_write_is_a_dry_run_unless_asked(monkeypatch):
+    import json
+    transport, seen = writing_webtrees()
+    c = api(monkeypatch, WebtreesClient("http://wt", TOKEN, transport=transport))
+    route = "/api/webtrees/trees/family/individuals/I1/names"
+    assert c.post(route, json=NAME_BODY, headers=HEADERS).json()["dry_run"] is True
+    applied = c.post(route, json={**NAME_BODY, "dry_run": False}, headers=HEADERS).json()
+    assert applied["status"] == "pending" and applied["change_id"] == 7
+    sent = json.loads(seen[1].content)
+    assert seen[1].method == "PUT" and sent["dry_run"] is False
+    assert sent["names"][0] == {"given": "Mary", "surname": "Smith", "type": "birth", "nick": "Molly"}
+    assert sent["names"][1]["nick"] is None and sent["review_note"] == ""
+
+
+@pytest.mark.parametrize("change", [
+    {"expected_version": "not-a-version"},
+    {"names": []},
+    {"names": [{"given": "Mary", "surname": "Smith/Jones"}]},
+    {"names": [{"given": "@I1@", "surname": "Smith"}]},
+    {"names": [{"given": "Mary\n1 SEX M", "surname": "Smith"}]},
+    {"names": [{"given": "Mary", "surname": "Smith", "type": "maiden"}]},
+    {"names": [{"given": "Mary", "surname": "Smith", "nick": 'Mo"lly'}]},
+    {"original_text": ""},
+    {"original_text": "a\nb"},
+])
+def test_name_write_rejects_bad_input_before_calling_webtrees(monkeypatch, change):
+    transport, seen = writing_webtrees()
+    c = api(monkeypatch, WebtreesClient("http://wt", TOKEN, transport=transport))
+    r = c.post("/api/webtrees/trees/family/individuals/I1/names", json={**NAME_BODY, **change}, headers=HEADERS)
+    assert r.status_code == 422 and seen == []
+
+
+def test_name_write_rejects_a_bad_xref(monkeypatch):
+    transport, seen = writing_webtrees()
+    c = api(monkeypatch, WebtreesClient("http://wt", TOKEN, transport=transport))
+    r = c.post("/api/webtrees/trees/family/individuals/I%201/names", json=NAME_BODY, headers=HEADERS)
+    assert r.status_code == 422 and seen == []
+
+
+def test_withdraw_and_revert_routes(monkeypatch):
+    import json
+    transport, seen = writing_webtrees()
+    c = api(monkeypatch, WebtreesClient("http://wt", TOKEN, transport=transport))
+    assert c.post("/api/webtrees/trees/family/changes/7/withdraw").status_code == 403
+    assert c.post("/api/webtrees/trees/family/changes/7/withdraw", headers=HEADERS).status_code == 200
+    assert c.post("/api/webtrees/trees/family/changes/7/revert", json={}, headers=HEADERS).status_code == 200
+    assert c.post("/api/webtrees/trees/family/changes/0/withdraw", headers=HEADERS).status_code == 422
+    assert c.get("/api/webtrees/trees/family/changes/7").status_code == 200
+    assert [(r.method, r.url.params["route"].split("/v1")[1]) for r in seen] == [
+        ("DELETE", "/trees/family/changes/7"),
+        ("PUT", "/trees/family/changes/7/revert"),
+        ("GET", "/trees/family/changes/7"),
+    ]
+    assert json.loads(seen[1].content) == {"dry_run": True}
+
+
+def test_a_real_write_clears_the_cached_snapshot(monkeypatch):
+    from app.services.webtrees_snapshot import SnapshotCache
+    cache = SnapshotCache()
+    cache._entries["family"] = (cache.clock(), {"cached": True})
+    monkeypatch.setattr(router_module, "snapshot_cache", cache)
+    transport, _ = writing_webtrees()
+    c = api(monkeypatch, WebtreesClient("http://wt", TOKEN, transport=transport))
+    c.post("/api/webtrees/trees/family/individuals/I1/names", json=NAME_BODY, headers=HEADERS)
+    assert "family" in cache._entries
+    c.post("/api/webtrees/trees/family/individuals/I1/names", json={**NAME_BODY, "dry_run": False}, headers=HEADERS)
+    assert "family" not in cache._entries

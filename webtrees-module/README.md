@@ -1,13 +1,13 @@
 # Open Roots API: webtrees module
 
-A webtrees module that adds a token-protected, read-only JSON API. open-roots-graph uses it to read the decided family tree from webtrees. Because it runs inside webtrees, every read goes through webtrees' own record and access-control code. The module never writes to the database.
+A webtrees module that adds a token-protected JSON API. open-roots-graph uses it to read the decided family tree from webtrees, and to send reviewed names back. Because it runs inside webtrees, every read and write goes through webtrees' own record, access-control and pending-changes code. The module never writes database tables itself.
 
 It targets the webtrees 2.3 development branch (the `poorlyordered/webtrees` fork), which has the new routing code. It will not load on webtrees 2.1 or 2.2.
 
 ## Install
 
 1. Put this folder in webtrees' `modules_v4/` folder under the name `openroots_api`. The name may only contain letters, digits and underscores. On a server, a bind mount or symlink of `webtrees-module/` works.
-2. Create a webtrees user for the API, or use your own admin account. The API sees what that user sees.
+2. Create a webtrees user for the API, or use your own admin account. The API sees what that user sees. To use the write routes, the user needs the Editor role (or higher) on the tree, and "Automatically accept changes made by this user" must be off: the module refuses to write otherwise, so that every edit waits for a moderator.
 3. Generate a token and keep it for the API client. Store only its SHA-256 hash on the webtrees server:
 
    ```bash
@@ -52,6 +52,10 @@ With pretty URLs on, paths look like `https://tree.example/api/openroots/v1/stat
 | `GET /trees/{tree}/individuals/{xref}` | Names, sex, facts with citations, family links, notes, media, external IDs, raw GEDCOM |
 | `GET /trees/{tree}/families/{xref}` | Spouses, children, facts with citations |
 | `GET /trees/{tree}/sources/{xref}` | Title, author, publication, repositories |
+| `PUT /trees/{tree}/individuals/{xref}/names` | Replace the person's names with reviewed names, as a pending change. See below. |
+| `GET /trees/{tree}/changes/{change_id}` | The status of one change: `pending`, `accepted` or `rejected` |
+| `DELETE /trees/{tree}/changes/{change_id}` | Withdraw (reject) a pending change that this API made |
+| `PUT /trees/{tree}/changes/{change_id}/revert` | Undo an accepted name change that this API made, as a new pending change |
 
 Record responses include:
 
@@ -62,6 +66,29 @@ Record responses include:
 - `restriction`: the record's `RESN` value (`confidential`, `privacy`, `locked`), if any.
 
 Errors are JSON: `{"error": {"status": 404, "message": "Individual not found."}}`.
+
+### Writing names
+
+`PUT /trees/{tree}/individuals/{xref}/names` takes a JSON body:
+
+```json
+{
+  "expected_version": "<the version from GET /individuals/{xref}>",
+  "names": [{"given": "Mary", "surname": "Smith", "type": "birth", "nick": "Molly"},
+            {"given": "Mary", "surname": "Jones", "type": "married"}],
+  "original_text": "Mary (Molly) Jones Nee Smith",
+  "review_note": "",
+  "dry_run": true
+}
+```
+
+- With `dry_run: true` nothing is written. The response shows `old_names`, `new_names`, the `note` that will be added, the citations that move (`carried`) and the name lines that are replaced (`dropped`).
+- With `dry_run: false` the module calls webtrees' own `updateRecord()`, which stores a **pending change**. The response gives its `change_id`. A moderator accepts or rejects it in webtrees under Pending changes.
+- The new names replace every old `NAME` entry, at the place of the first one. Citations, notes and media under the old names move to the first new name. A person note keeps the original text, the date and the API user, as docs/name-rules.md asks.
+- Refusals: `409` when `expected_version` is not the current accepted version, when the person already has a pending change, when a name carries `RESN`, when the names are already the same, or when the API user accepts changes automatically. `403` when the API user may not edit the person. `422` for a bad name: parts may not contain `/`, `@` or control characters.
+- Undo: `DELETE /changes/{id}` while the change is pending (refused if someone has edited the person on top of it). After it is accepted, `PUT /changes/{id}/revert` (with `dry_run` as above) puts the old names back and removes the note, as a new pending change. It is refused when the names have changed since.
+
+The write routes use `PUT` and `DELETE`, not `POST`: webtrees checks a session CSRF token on every `POST` before module middleware runs, and this API authenticates with its own token instead of a session.
 
 ### Keeping a copy in sync
 
@@ -74,6 +101,7 @@ Errors are JSON: `{"error": {"status": 404, "message": "Individual not found."}}
 - The token gives the API user's view of the tree, including living people if that user can see them. Keep it on the server that calls the API, never in a browser.
 - Responses apply the API user's webtrees privacy rules: hidden records return 404, and restricted facts and links to hidden records are removed from both the parsed fields and the raw `gedcom`. `version` is still a hash of the full record, so it changes even when only a hidden fact changes.
 - Search checks each match with webtrees' own name-visibility rule, so names the API user may not see are left out.
+- Write routes only ever create pending changes, and only change NAME entries and add one note. Only changes made by the API user can be withdrawn or reverted through the API.
 - Each request runs as the configured user and logs out again before the session is saved, so no logged-in session is left behind.
 - Responses carry `Cache-Control: no-store`.
 

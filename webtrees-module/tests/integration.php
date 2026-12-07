@@ -43,6 +43,25 @@ function api(string $route, string|null $token, array $query = []): array
     return ['status' => $status, 'json' => json_decode((string) $body, true), 'headers' => $http_response_header ?? [], 'body' => $body];
 }
 
+/**
+ * A write request with a JSON body.
+ *
+ * @return array{status:int, json:mixed}
+ */
+function send(string $method, string $route, string $token, array|null $body = null): array
+{
+    global $base;
+
+    $url     = $base . '/index.php?' . http_build_query(['route' => '/api/openroots/v1' . $route]);
+    $headers = ['User-Agent: OpenRootsGraph-tests/0.1', 'Authorization: Bearer ' . $token, 'Content-Type: application/json'];
+    $context = stream_context_create(['http' => ['method' => $method, 'header' => $headers, 'ignore_errors' => true, 'timeout' => 30,
+        'content' => $body === null ? '' : json_encode($body)]]);
+    $raw     = file_get_contents($url, false, $context);
+    $status  = (int) (preg_match('/^HTTP\/\S+ (\d+)/', $http_response_header[0] ?? '', $m) ? $m[1] : 0);
+
+    return ['status' => $status, 'json' => json_decode((string) $raw, true)];
+}
+
 // Authentication.
 check('no token is 401', 401, api('/status', null)['status']);
 check('wrong token is 401', 401, api('/status', 'wrong-token')['status']);
@@ -107,6 +126,75 @@ check('short query 400', 400, api('/trees/demo/search', $token, ['q' => 'e'])['s
 // The admin sees the confidential fact.
 check('admin sees confidential fact', true, in_array('EVEN', array_column($alex['json']['facts'] ?? [], 'tag'), true));
 
+// Name writes. Every write is a pending change; the accepted record stays as it was.
+$jordan  = api('/trees/demo/individuals/I100000000002', $token)['json'];
+$names   = [
+    ['given' => 'Jordan', 'surname' => 'Sample', 'type' => 'birth', 'nick' => 'Jo'],
+    ['given' => 'Jordan', 'surname' => 'Example', 'type' => 'married'],
+];
+$request = ['expected_version' => $jordan['version'], 'names' => $names, 'original_text' => 'Jordan (Jo) Example Nee Sample'];
+$names_route = '/trees/demo/individuals/I100000000002/names';
+
+check('names POST is refused (CSRF applies to POST)', true, send('POST', $names_route, $token, $request)['status'] !== 200);
+check('names no token 401', 401, send('PUT', $names_route, 'wrong-token', $request)['status']);
+check('names stale version 409', 409, send('PUT', $names_route, $token, [...$request, 'expected_version' => str_repeat('0', 40)])['status']);
+check('names bad name 422', 422, send('PUT', $names_route, $token, [...$request, 'names' => [['given' => 'A', 'surname' => 'B/C']]])['status']);
+check('names not json 400', 400, send('PUT', $names_route, $token)['status']);
+
+$preview = send('PUT', $names_route, $token, [...$request, 'dry_run' => true]);
+check('preview 200', 200, $preview['status']);
+check('preview status', 'preview', $preview['json']['status'] ?? null);
+check('preview new names', "1 NAME Jordan \"Jo\" /Sample/\n2 GIVN Jordan\n2 SURN Sample\n2 NICK Jo\n2 TYPE birth", explode("\n2 SOUR", $preview['json']['new_names'][0] ?? '')[0]);
+check('preview note keeps the original text', true, str_contains($preview['json']['note'] ?? '', 'Original text: Jordan (Jo) Example Nee Sample'));
+check('preview writes nothing', false, api('/trees/demo/individuals/I100000000002', $token)['json']['has_pending'] ?? null);
+
+$applied = send('PUT', $names_route, $token, $request);
+check('apply 200', 200, $applied['status']);
+check('apply is pending', 'pending', $applied['json']['status'] ?? null);
+$change_id = $applied['json']['change_id'] ?? 0;
+$after_apply = api('/trees/demo/individuals/I100000000002', $token)['json'];
+check('apply leaves accepted data alone', $jordan['version'], $after_apply['version'] ?? null);
+check('apply marks pending', true, $after_apply['has_pending'] ?? null);
+check('change status pending', 'pending', api('/trees/demo/changes/' . $change_id, $token)['json']['status'] ?? null);
+check('change made by the api', true, api('/trees/demo/changes/' . $change_id, $token)['json']['by_api'] ?? null);
+check('second apply while pending 409', 409, send('PUT', $names_route, $token, $request)['status']);
+check('revert of a pending change 409', 409, send('PUT', '/trees/demo/changes/' . $change_id . '/revert', $token, ['dry_run' => true])['status']);
+check('unknown change 404', 404, api('/trees/demo/changes/999999', $token)['status']);
+
+$withdrawn = send('DELETE', '/trees/demo/changes/' . $change_id, $token);
+check('withdraw 200', 200, $withdrawn['status']);
+check('withdraw rejects', 'rejected', $withdrawn['json']['status'] ?? null);
+check('withdraw clears pending', false, api('/trees/demo/individuals/I100000000002', $token)['json']['has_pending'] ?? null);
+check('withdraw twice 409', 409, send('DELETE', '/trees/demo/changes/' . $change_id, $token)['status']);
+
+// Apply again, then stand in for a moderator who accepts the change in webtrees.
+// (webtrees has no command for this; the test database is a throwaway copy.)
+$applied   = send('PUT', $names_route, $token, $request);
+$change_id = $applied['json']['change_id'] ?? 0;
+$db        = new PDO('sqlite:data/test.sqlite');
+$new       = $db->query('SELECT new_gedcom FROM "change" WHERE change_id = ' . (int) $change_id)->fetchColumn();
+$db->prepare("UPDATE individuals SET i_gedcom = ? WHERE i_id = 'I100000000002'")->execute([$new]);
+$db->exec("UPDATE \"change\" SET status = 'accepted' WHERE change_id = " . (int) $change_id);
+$accepted = api('/trees/demo/individuals/I100000000002', $token)['json'];
+check('accepted change shows the split names', ['Jordan "Jo" Sample', 'Jordan Example'], array_column($accepted['names'] ?? [], 'display'));
+check('withdraw of an accepted change 409', 409, send('DELETE', '/trees/demo/changes/' . $change_id, $token)['status']);
+
+$revert_preview = send('PUT', '/trees/demo/changes/' . $change_id . '/revert', $token, ['dry_run' => true]);
+check('revert preview 200', 200, $revert_preview['status']);
+check('revert preview names', ['1 NAME Jordan /Sample/', '1 NAME Jordan /Example/'], array_map(static fn (string $b): string => explode("\n", $b)[0], $revert_preview['json']['new_names'] ?? []));
+$reverted = send('PUT', '/trees/demo/changes/' . $change_id . '/revert', $token, ['dry_run' => false]);
+check('revert 200', 200, $reverted['status']);
+check('revert is pending', 'pending', $reverted['json']['status'] ?? null);
+check('revert pending change exists', true, api('/trees/demo/individuals/I100000000002', $token)['json']['has_pending'] ?? null);
+check('withdraw the revert', 200, send('DELETE', '/trees/demo/changes/' . ($reverted['json']['change_id'] ?? 0), $token)['status']);
+
+// The API refuses to write while its user accepts edits automatically.
+exec('php index.php user-setting apiuser auto_accept 1 2>&1', $ignored, $exit_code);
+check('auto-accept set', 0, $exit_code);
+$latest = api('/trees/demo/individuals/I100000000002', $token)['json'];
+check('auto-accept refused 409', 409, send('PUT', $names_route, $token, [...$request, 'expected_version' => $latest['version'] ?? ''])['status']);
+exec('php index.php user-setting apiuser auto_accept 0 2>&1');
+
 // Switch the API to a plain member of the tree. The config file is read on every request.
 $config = 'data/openroots-api.ini.php';
 file_put_contents($config, str_replace('user = "apiuser"', 'user = "memberuser"', (string) file_get_contents($config)));
@@ -117,6 +205,7 @@ check('member sees Alex', 200, $member_alex['status']);
 check('member does not see the confidential fact', false, in_array('EVEN', array_column($member_alex['json']['facts'] ?? [], 'tag'), true));
 check('confidential fact not in raw gedcom', false, str_contains($member_alex['json']['gedcom'] ?? '', 'Confidential example detail'));
 check('member version matches the admin version', $alex['json']['version'] ?? null, $member_alex['json']['version'] ?? null);
+check('member may not edit 403', 403, send('PUT', $names_route, $token, [...$request, 'expected_version' => $latest['version'] ?? '', 'dry_run' => true])['status']);
 check('member cannot see restricted Casey', 404, api('/trees/demo/individuals/I100000000003', $token)['status']);
 $member_search = api('/trees/demo/search', $token, ['q' => 'example']);
 check('member search hides restricted Casey', ['I100000000001', 'I100000000002'], (function (array $xrefs): array { sort($xrefs); return $xrefs; })(array_column($member_search['json']['results'] ?? [], 'xref')));
