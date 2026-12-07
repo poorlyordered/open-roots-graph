@@ -118,7 +118,7 @@ Unit tests for the GEDCOM parser need only PHP:
 php webtrees-module/tests/unit.php
 ```
 
-The integration test runs webtrees with the module in a container, imports `examples/ancestry-style-sample.ged`, and checks every endpoint. It needs a webtrees folder with `composer install` already run; it works on a temporary copy.
+The integration test runs webtrees with the module in a container, imports `examples/ancestry-style-sample.ged`, and checks every endpoint. It needs a webtrees folder with `composer install` already run; it works on a temporary copy. It installs webtrees from the command line, so it also checks that webtrees seeded its default tree, user and privacy rows; webtrees versions that seed only from the web setup wizard fail those checks. Use the `poorlyordered/webtrees` fork with the seed fix (branch `fix/seed-new-installs`, poorlyordered/webtrees#1, until it is merged).
 
 ```bash
 podman build -t openroots-webtrees-test webtrees-module/tests
