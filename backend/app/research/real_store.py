@@ -18,9 +18,11 @@ from scripts.import_tree import normalize_place
 TABLES = ['runs', 'sources', 'findings', 'proposals', 'notes']
 QUALIFIERS = {'ABT', 'CAL', 'EST', 'BEF', 'AFT', 'BET', 'AND', 'FROM', 'TO'}
 MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC']
-# Proposal states. 'sent': a pending change in webtrees. The rest are final, apart
-# from 'accepted', which may still be reverted.
+# Proposal states. 'sent': a pending change in webtrees. 'accepted' may be reverted;
+# 'reverting': the revert is a pending change in webtrees. The rest are final.
 WEBTREES_STATES = {'pending': 'sent', 'accepted': 'accepted', 'rejected': 'rejected_in_webtrees'}
+# What a moderator's decision on a pending revert makes of the proposal.
+REVERT_STATES = {'pending': 'reverting', 'accepted': 'reverted', 'rejected': 'accepted'}
 
 
 def gedcom_date(value):
@@ -73,21 +75,33 @@ class RealResearchStore(ResearchStore):
     def refresh_statuses(self, person_id):
         """Bring proposals sent to webtrees up to date with what moderators did there."""
         with self.db() as db:
-            sent = [json.loads(row[0]) for row in db.execute(
-                "SELECT payload FROM proposals WHERE json_extract(payload,'$.person_id')=? AND json_extract(payload,'$.status')='sent'",
-                (person_id,))]
-        for proposal in sent:
+            waiting = [json.loads(row[0]) for row in db.execute(
+                "SELECT payload FROM proposals WHERE json_extract(payload,'$.person_id')=? "
+                "AND json_extract(payload,'$.status') IN ('sent','reverting')", (person_id,))]
+        for proposal in waiting:
+            reverting = proposal['status'] == 'reverting'
+            change_id = proposal['revert_change_id'] if reverting else proposal['change_id']
             try:
-                change = self.client.get('trees', self.tree, 'changes', str(proposal['change_id']))
+                change = self.client.get('trees', self.tree, 'changes', str(change_id))
             except WebtreesError:
                 continue
-            state = WEBTREES_STATES.get(change.get('status'))
-            if state and state != proposal['status']:
-                with self.db() as db:
-                    current = self._proposal(db, person_id, proposal['id'])
-                    if current['status'] == 'sent':
-                        current.update(status=state, webtrees_status=change['status'], status_checked_at=now())
-                        self.put(db, 'proposals', current)
+            state = (REVERT_STATES if reverting else WEBTREES_STATES).get(change.get('status'))
+            if not state or state == proposal['status']:
+                continue
+            with self.db() as db:
+                current = self._proposal(db, person_id, proposal['id'])
+                if current['status'] != proposal['status']:
+                    continue
+                current.update(status=state, status_checked_at=now())
+                if reverting:
+                    current['revert_status'] = change['status']
+                    if state == 'accepted':
+                        # The revert was rejected: the researched fact stands, and may be reverted again.
+                        current['rejected_revert_ids'] = [*current.get('rejected_revert_ids', []), change_id]
+                        current.pop('revert_change_id', None)
+                else:
+                    current['webtrees_status'] = change['status']
+                self.put(db, 'proposals', current)
 
     # Runs
 
@@ -242,8 +256,6 @@ class RealResearchStore(ResearchStore):
             if cited is None:
                 raise WorkspaceError('Cite one of the sources this proposal rests on.')
             profile, _ = self.context(xref)
-            if not profile['in_webtrees']:
-                raise WorkspaceError('This person is not in webtrees yet. Add them there first, then approve.')
             if profile[proposal['field']] != proposal['before']:
                 raise WorkspaceError('This value changed in webtrees after the research. Research the person again.')
             tag, part = FIELDS[proposal['field']]
@@ -266,9 +278,20 @@ class RealResearchStore(ResearchStore):
             return {**result, 'proposal': proposal}
 
     def withdraw(self, xref, proposal_id):
-        """Take back a change still pending in webtrees (and any new Source only it cited)."""
+        """Take back a change still pending in webtrees (and any new Source only it cited).
+
+        For a pending revert, this withdraws the revert: the accepted fact stands.
+        """
+        self.refresh_statuses(graph_id(xref))
         with self.db() as db:
             proposal = self._proposal(db, graph_id(xref), proposal_id)
+            if proposal['status'] == 'reverting':
+                result = self._webtrees('DELETE', 'changes', str(proposal['revert_change_id']))
+                proposal.update(status='accepted', revert_status='rejected',
+                                rejected_revert_ids=[*proposal.get('rejected_revert_ids', []), proposal['revert_change_id']])
+                proposal.pop('revert_change_id')
+                self.put(db, 'proposals', proposal)
+                return {**result, 'proposal': proposal}
             if proposal['status'] != 'sent':
                 raise WorkspaceError('Only a change still pending in webtrees can be withdrawn.')
             result = self._webtrees('DELETE', 'changes', str(proposal['change_id']))
@@ -286,6 +309,6 @@ class RealResearchStore(ResearchStore):
             result = self._webtrees('PUT', 'changes', str(proposal['change_id']), 'revert', body={'dry_run': dry_run})
             if dry_run:
                 return {**result, 'proposal': proposal}
-            proposal.update(status='reverted', revert_change_id=result.get('change_id'), reverted_at=now())
+            proposal.update(status='reverting', revert_change_id=result.get('change_id'), revert_status='pending', revert_sent_at=now())
             self.put(db, 'proposals', proposal)
             return {**result, 'proposal': proposal}

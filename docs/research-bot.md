@@ -21,7 +21,7 @@ People are keyed by their webtrees xref (`/api/research/people/{xref}/…`). The
 - **The webtrees record**, as the API user may see it: names, sex, facts with dates and places, and their citations with the cited Sources' titles. Notes, media, raw GEDCOM and relatives are left out (relatives may be living). If webtrees hides the person or cannot be reached, the run is refused; it never falls back to the graph.
 - **The research graph**: the person's summary and up to 20 claims with their record titles.
 
-A person who is only in the research graph can still be researched from the graph part alone. Their proposals wait, marked as not in webtrees, until the person exists there.
+Research needs a webtrees record the API user can see. webtrees answers "not found" both for a person who is not in the tree and for one its privacy rules hide, so either way the run is refused, and the research graph is not used in its place.
 
 `GET …/preview` shows exactly this context and its version. Starting a run needs that version (any change since the preview means a fresh preview), plus confirmation that the person is deceased and that the context may be sent. Both confirmations are recorded on the run.
 
@@ -49,7 +49,7 @@ Only investigate runs with web search may propose changes, and only for a conclu
 
 If the value changed in webtrees after the research, approval is refused: research the person again. Other edits to the person do not block it.
 
-**Undo**: withdraw a change while it is still pending in webtrees (`…/withdraw`); this also withdraws a new Source that only it cited. Revert an accepted change (`…/revert`, with a dry-run preview first); the revert is itself a pending change to accept.
+**Undo**: withdraw a change while it is still pending in webtrees (`…/withdraw`); this also withdraws a new Source that only it cited. Revert an accepted change (`…/revert`, with a dry-run preview first); the revert is itself a pending change. The proposal shows as reverting until a moderator decides: accepted, it is reverted; rejected (or withdrawn with `…/withdraw`), the fact stands and can be reverted again.
 
 Rejecting a proposal sends nothing and keeps your reason. `GET /api/research/proposals` lists pending proposals across people for Review (`?status=all` for every one).
 

@@ -5,8 +5,10 @@ People are keyed by their webtrees xref. The research graph names the same perso
 - the person's webtrees record, as the API user may see it (names, facts, citations
   and the titles of the cited Sources); and
 - the research-graph claims about the person.
-A person who is only in the research graph gets the graph part alone. Relatives are
-never included: some may be living.
+Research needs the webtrees record. The module answers 404 both for a person who is
+not there and for one its privacy rules hide, and the two cannot be told apart, so a
+404 refuses the run rather than reading the graph (which might hold a hidden, living
+person). Relatives are never included: some may be living.
 """
 from app.research.graph import version_of
 from app.research.store import WorkspaceError
@@ -26,9 +28,8 @@ def _webtrees_record(client, tree, xref):
         return client.get('trees', tree, 'individuals', xref)
     except WebtreesError as exc:
         if exc.status == 404:
-            return None
-        # Hidden by webtrees privacy, unreachable or not set up: never fall back to
-        # the graph, which might hold what webtrees hides.
+            raise WorkspaceError('webtrees does not show this person to the API user: they are not in the tree, '
+                                 'or its privacy rules hide them. Research needs a visible webtrees record.') from None
         raise
 
 
@@ -68,25 +69,16 @@ def person_context(xref, client, tree, graph):
     """(profile, context). The profile is for the app; the context goes to the model."""
     record = _webtrees_record(client, tree, xref)
     graph_profile, graph_context = _graph_part(graph, xref)
-    if record is None and graph_profile is None:
-        raise WorkspaceError('This person is not in webtrees or the research graph.')
-    profile = {'xref': xref, 'person_id': graph_id(xref), 'in_webtrees': record is not None,
-               'in_graph': graph_profile is not None}
-    context = {}
-    if record is not None:
-        context['webtrees_record'] = _webtrees_part(client, tree, record)
-        names = context['webtrees_record']['names']
-        profile.update(name=names[0]['name'] if names else 'Unknown', webtrees_version=record.get('version'),
-                       has_pending=bool(record.get('has_pending')), restriction=record.get('restriction'))
-        facts = record.get('facts', [])
-        for field, (tag, part) in FIELDS.items():
-            fact = _first(facts, tag)
-            profile[field] = (fact or {}).get(part) or ''
-        profile['recorded_death'] = _first(facts, 'DEAT') is not None
-    else:
-        profile.update(name=graph_profile['name'], webtrees_version=None, has_pending=False, restriction=None,
-                       recorded_death=graph_profile['recorded_death'],
-                       **{field: graph_profile[field] for field in FIELDS})
+    webtrees = _webtrees_part(client, tree, record)
+    names = webtrees['names']
+    facts = record.get('facts', [])
+    profile = {'xref': xref, 'person_id': graph_id(xref), 'in_webtrees': True, 'in_graph': graph_profile is not None,
+               'name': names[0]['name'] if names else 'Unknown', 'webtrees_version': record.get('version'),
+               'has_pending': bool(record.get('has_pending')), 'restriction': record.get('restriction'),
+               'recorded_death': _first(facts, 'DEAT') is not None}
+    for field, (tag, part) in FIELDS.items():
+        profile[field] = (_first(facts, tag) or {}).get(part) or ''
+    context = {'webtrees_record': webtrees}
     if graph_context is not None:
         context['research_graph'] = graph_context
     profile['context_version'] = version_of({'context': context, 'webtrees_version': profile['webtrees_version']})

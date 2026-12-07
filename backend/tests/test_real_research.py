@@ -29,6 +29,7 @@ class FakeWebtrees:
         self.birth = {'tag': 'BIRT', 'type': None, 'value': None, 'date': 'ABT 1851', 'place': 'Ohio',
                       'citations': [{'source': 'S1', 'page': 'family Bible'}]}
         self.change_status = 'pending'
+        self.revert_status = 'pending'
         self.hidden = False
 
     def __call__(self, request):
@@ -63,6 +64,11 @@ class FakeWebtrees:
             return {'change_id': 21, 'status': self.change_status}
         if route == '/changes/21' and method == 'DELETE':
             return {'change_id': 21, 'status': 'rejected', 'also_withdrawn': [20]}
+        if route == '/changes/30' and method == 'GET':
+            return {'change_id': 30, 'status': self.revert_status}
+        if route == '/changes/30' and method == 'DELETE':
+            self.revert_status = 'rejected'
+            return {'change_id': 30, 'status': 'rejected', 'also_withdrawn': []}
         if route == '/changes/21/revert':
             return {'dry_run': body['dry_run'], 'status': 'preview' if body['dry_run'] else 'pending', 'change_id': 30}
         return 404
@@ -149,10 +155,12 @@ def test_context_joins_the_webtrees_record_and_the_graph_without_notes(store):
     assert 'private note' not in json.dumps(context) and 'gedcom' not in json.dumps(context)
 
 
-def test_graph_only_people_get_runs_but_hidden_people_do_not(store, webtrees):
-    profile, context = store.context('I2')
-    assert not profile['in_webtrees'] and profile['birth_date'] == '1800' and 'webtrees_record' not in context
-    with pytest.raises(WorkspaceError, match='not in webtrees or the research graph'):
+def test_people_webtrees_does_not_show_are_never_read_from_the_graph(store, webtrees):
+    # webtrees answers 404 for a hidden person as for a missing one: the graph's copy
+    # of person I2 must not be used.
+    with pytest.raises(WorkspaceError, match='privacy rules hide them'):
+        store.context('I2')
+    with pytest.raises(WorkspaceError, match='privacy rules hide them'):
         store.context('I3')
     webtrees.hidden = True
     from app.services.webtrees_client import WebtreesError
@@ -262,20 +270,6 @@ def test_a_value_changed_in_webtrees_blocks_approval_but_other_edits_do_not(stor
         store.approve('I1', proposal['id'], ApproveRequest(confirmed=True))
 
 
-def test_graph_only_people_cannot_be_sent_yet(store):
-    profile, _ = store.context('I2')
-    run = store.begin_real_run('I2', 'investigate', True, profile['context_version'], {'model': 'm', 'reasoning_effort': 'low'},
-                               type('M', (), {'record': lambda self: {'method': 'GRA'}})(), True)
-    store.run_status(run['id'], 'running')
-    store.finish_run(run['id'], ResearchResult.model_validate(result(proposals=[PROPOSAL])))
-    snapshot = store.snapshot_for('I2')
-    proposal = snapshot['proposals'][0]
-    assert proposal['in_webtrees'] is False and proposal['before'] == '1800'
-    store.verify_source('I2', snapshot['sources'][0]['id'], 'I read the register entry myself.', 'Register 3, entry 41')
-    with pytest.raises(WorkspaceError, match='not in webtrees yet'):
-        store.approve('I2', proposal['id'], ApproveRequest(confirmed=True))
-
-
 def test_withdraw_while_pending_and_revert_once_accepted(store, webtrees):
     proposal = checked_proposal(store)
     store.approve('I1', proposal['id'], ApproveRequest(confirmed=True, dry_run=False))
@@ -292,8 +286,25 @@ def test_withdraw_while_pending_and_revert_once_accepted(store, webtrees):
     with pytest.raises(WorkspaceError, match='still pending'):
         store.withdraw('I1', second['id'])
     assert store.revert('I1', second['id'])['dry_run'] is True
-    reverted = store.revert('I1', second['id'], dry_run=False)['proposal']
-    assert reverted['status'] == 'reverted' and reverted['revert_change_id'] == 30
+    reverting = store.revert('I1', second['id'], dry_run=False)['proposal']
+    assert reverting['status'] == 'reverting' and reverting['revert_change_id'] == 30
+    assert store.snapshot_for('I1')['proposals'][0]['status'] == 'reverting'
+    webtrees.revert_status = 'accepted'
+    assert store.snapshot_for('I1')['proposals'][0]['status'] == 'reverted'
+
+
+def test_a_rejected_or_withdrawn_revert_leaves_the_fact_accepted(store, webtrees):
+    proposal = checked_proposal(store)
+    store.approve('I1', proposal['id'], ApproveRequest(confirmed=True, dry_run=False))
+    webtrees.change_status = 'accepted'
+    store.revert('I1', proposal['id'], dry_run=False)
+    webtrees.revert_status = 'rejected'
+    current = store.snapshot_for('I1')['proposals'][0]
+    assert current['status'] == 'accepted' and 'revert_change_id' not in current and current['rejected_revert_ids'] == [30]
+    webtrees.revert_status = 'pending'
+    store.revert('I1', proposal['id'], dry_run=False)
+    withdrawn = store.withdraw('I1', proposal['id'])['proposal']
+    assert withdrawn['status'] == 'accepted' and ('DELETE', '/changes/30', None) in webtrees.sent
 
 
 def test_a_moderator_rejection_in_webtrees_is_reflected(store, webtrees):
