@@ -37,10 +37,27 @@ class SourceDraft(StrictModel):
         return value
 
 
+# Schema version 2 follows GRA's three layers: a source is original, derivative or
+# authored; its information is primary, secondary or indeterminate; evidence is
+# direct, indirect or negative. Conclusions use the GPS proof levels. Every field is
+# required (Codex output schemas are strict); "[cannot fill]" is GRA's visible
+# placeholder for a classification the evidence cannot support.
+SCHEMA_VERSION = 2
+CANNOT_FILL = "[cannot fill]"
+
+
+class EvidenceSource(SourceDraft):
+    source_type: Literal["original", "derivative", "authored", "[cannot fill]"]
+    information_type: Literal["primary", "secondary", "indeterminate", "[cannot fill]"]
+    informant: str = Field(max_length=300)
+
+
 class FindingDraft(StrictModel):
     kind: Literal["observation", "hypothesis", "conflict", "next_step"]
     text: str = Field(min_length=1, max_length=3000)
     source_keys: list[str] = Field(max_length=10)
+    evidence_type: Literal["direct", "indirect", "negative", "not_applicable", "[cannot fill]"]
+    confidence: Literal["proved", "probable", "possible", "not_proved", "disproved", "not_applicable"]
 
 
 class ProposalDraft(StrictModel):
@@ -48,14 +65,53 @@ class ProposalDraft(StrictModel):
     value: str = Field(min_length=1, max_length=250)
     rationale: str = Field(min_length=1, max_length=2500)
     source_keys: list[str] = Field(min_length=1, max_length=10)
-    confidence: Literal["low", "medium", "high"]
+    # Only a proved or probable conclusion may become a decided fact.
+    confidence: Literal["proved", "probable"]
+
+
+class PlanAction(StrictModel):
+    action: str = Field(min_length=1, max_length=500)
+    where: str = Field(min_length=1, max_length=300)
+    cost: Literal["free", "fee", "unknown"]
+    channel: Literal["online", "in_person", "written_request"]
+    why: str = Field(min_length=1, max_length=800)
+
+
+class ResearchPlan(StrictModel):
+    objective: str = Field(min_length=1, max_length=800)
+    start_here: list[PlanAction] = Field(max_length=5)
+    sources_to_search: list[str] = Field(max_length=15)
+    fan_cluster: list[str] = Field(max_length=15)
+
+
+class ConflictEvidence(StrictModel):
+    source_key: str = Field(max_length=80)
+    statement: str = Field(min_length=1, max_length=800)
+    assessment: str = Field(min_length=1, max_length=800)
+
+
+class ConflictDraft(StrictModel):
+    question: str = Field(min_length=1, max_length=500)
+    evidence: list[ConflictEvidence] = Field(min_length=1, max_length=8)
+    status: Literal["resolved", "deferred"]
+    resolution: str = Field(min_length=1, max_length=1500)
+
+
+class SearchDraft(StrictModel):
+    what: str = Field(min_length=1, max_length=500)
+    where: str = Field(min_length=1, max_length=300)
+    outcome: Literal["found", "nothing_found", "not_accessible"]
+    note: str = Field(max_length=800)
 
 
 class ResearchResult(StrictModel):
     summary: str = Field(min_length=1, max_length=4000)
-    sources: list[SourceDraft] = Field(max_length=15)
+    sources: list[EvidenceSource] = Field(max_length=15)
     findings: list[FindingDraft] = Field(min_length=1, max_length=20)
     proposals: list[ProposalDraft] = Field(max_length=8)
+    plan: ResearchPlan | None
+    conflicts: list[ConflictDraft] = Field(max_length=6)
+    searches: list[SearchDraft] = Field(max_length=30)
 
 
 class NoteRequest(StrictModel):
@@ -66,7 +122,7 @@ class SourceRequest(SourceDraft):
     pass
 
 
-class RealRunRequest(StrictModel):
+class RunRequest(StrictModel):
     goal: Literal["investigate", "research_plan", "find_sources"]
     web_search: bool = False
     model: str | None = Field(default=None, max_length=81)
@@ -74,17 +130,35 @@ class RealRunRequest(StrictModel):
     confirmed_deceased: Literal[True]
     confirmed_sharing: Literal[True]
     expected_context_version: str = Field(min_length=64, max_length=64)
-    expected_version: str = Field(min_length=64, max_length=64)
 
 
-class RealReviewRequest(StrictModel):
-    expected_version: str = Field(min_length=64, max_length=64)
+_XREF = r"^[A-Za-z0-9:_.-]{1,20}$"
+_TEXT = r"^[^@\x00-\x1f\x7f]*$"
+
+
+class ApproveRequest(StrictModel):
+    """Send a proposal to webtrees. dry_run (the default) only previews the change."""
     confirmed: Literal[True]
+    # The checked source to cite (one of the proposal's); the first when left out.
+    source_id: str | None = Field(default=None, max_length=80)
+    # An existing webtrees Source to cite. Left out, webtrees gets a new pending Source.
+    source_xref: str | None = Field(default=None, pattern=_XREF)
+    review_note: str = Field(default="", max_length=500, pattern=_TEXT)
+    dry_run: bool = True
+
+
+class RejectRequest(StrictModel):
+    reason: str = Field(default="", max_length=1000)
+
+
+class RevertRequest(StrictModel):
+    dry_run: bool = True
 
 
 class SourceVerificationRequest(StrictModel):
     confirmed: Literal[True]
-    record_locator: str = Field(min_length=1, max_length=500)
+    # It becomes the webtrees citation's PAGE, which holds 248 characters.
+    record_locator: str = Field(min_length=1, max_length=248)
     note: str = Field(min_length=8, max_length=1500)
 
 

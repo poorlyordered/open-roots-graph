@@ -13,12 +13,14 @@ class Settings(BaseSettings):
     backend_port: int = 8000
     frontend_url: str = "http://localhost:3000"
     geocode_cache_path: str = "../data/geocode_cache.json"
-    openrouter_api_key: str = ""
-    openrouter_model: str = "anthropic/claude-sonnet-4"
     api_auth_token: str = ""
     require_api_auth: bool = False
     webtrees_url: str = ""
     webtrees_api_token: str = ""
+    webtrees_tree: str = "family"
+    # The GRA research method folder (SKILL.md and references/). Kept outside the
+    # repo: GRA is CC-BY-NC-SA. Research runs refuse to start without it.
+    research_method_dir: str = ""
 
     model_config = {"env_file": str(_ENV_FILE), "env_file_encoding": "utf-8", "extra": "ignore"}
 

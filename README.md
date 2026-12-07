@@ -32,7 +32,7 @@ Edit `.env` and set at least:
 
 - `NEO4J_PASSWORD`
 - `GEDCOM_PATH` if you want to import your own GEDCOM file
-- `OPENROUTER_API_KEY` only if you want the optional AI assistant
+- `RESEARCH_METHOD_DIR` only if you want research runs: the folder holding the GRA method (`SKILL.md` and `references/`), which is not part of this repository
 
 ### 2. Start services
 
@@ -72,7 +72,7 @@ Keep the imported database running and configure its credentials in the private 
 Start the API from `backend/` with `python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-access-log`.
 From `frontend/`, run `npm ci`, `NEXT_TELEMETRY_DISABLED=1 npm run build`, then `NEXT_TELEMETRY_DISABLED=1 npm start -- --hostname 127.0.0.1 --port 3000`.
 
-Open http://127.0.0.1:3000 on the same computer. The frontend proxies `/api` to the local API, so no public API address is needed. Browser resources stay on the same origin; external map tiles are disabled. Leave `OPENROUTER_API_KEY` blank to keep the optional assistant disabled. Starting these services does not import, clear, or migrate database data.
+Open http://127.0.0.1:3000 on the same computer. The frontend proxies `/api` to the local API, so no public API address is needed. Browser resources stay on the same origin; external map tiles are disabled. Starting these services does not import, clear, or migrate database data.
 
 ## Genealogy Research Bot
 
