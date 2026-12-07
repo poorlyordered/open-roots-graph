@@ -15,10 +15,10 @@ ACCESS = {'free': 'free online', 'sign_in': 'free, but needs a sign-in', 'paywal
 TEMPLATE = {
     'outcome': 'found | nothing_found | not_accessible',
     'record': {
-        'title': 'what the record is, e.g. "1920 U.S. census, Elliott County, Kentucky, population schedule"',
+        'title': 'what the record is, e.g. "1880 U.S. census, Greene County, Ohio, population schedule"',
         'url': 'https:// link to the record page or image, or ""',
-        'repository': 'who holds or publishes it, e.g. "Internet Archive (NARA microfilm T625, roll 567)"',
-        'record_locator': 'exactly where in it, e.g. "ED 78, sheet 5A, dwelling 75, lines 22-31"',
+        'repository': 'who holds or publishes it, e.g. "Internet Archive (NARA microfilm T9, roll 1023)"',
+        'record_locator': 'exactly where in it, e.g. "ED 12, sheet 3B, dwelling 40, lines 5-11"',
         'transcription': 'the entry word for word, keeping spellings; [illegible] where unreadable',
         'source_type': 'original | derivative | authored | [cannot fill]',
         'information_type': 'primary | secondary | indeterminate | [cannot fill]',

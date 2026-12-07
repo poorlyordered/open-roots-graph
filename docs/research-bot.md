@@ -65,7 +65,7 @@ Investigate runs with web search, and evaluate runs, may make proposals, and onl
 
 ## Leads: records for you to follow up
 
-A run can find where a record should be without being able to read it. It returns that as a lead: who it is about (this person, or a relative by role), the record type and title, where to look, the search terms, the expected location (for example "ED 78, sheet 5A"), what it would prove, the access (free, sign-in, paywall, written request or in person) and a priority. The same lead is never added twice for a person. `GET /api/research/leads` lists open and in-progress leads across people, high priority first (`?status=all` for every one).
+A run can find where a record should be without being able to read it. It returns that as a lead: who it is about (this person, or a relative by role), the record type and title, where to look, the search terms, the expected location (for example "ED 12, sheet 3B"), what it would prove, the access (free, sign-in, paywall, written request or in person) and a priority. The same lead is never added twice for a person. `GET /api/research/leads` lists open and in-progress leads across people, high priority first (`?status=all` for every one).
 
 To work a lead:
 
