@@ -3,6 +3,7 @@
 Made-up people only.
 """
 import io
+import sys
 import json
 
 import httpx
@@ -277,3 +278,31 @@ def test_older_runs_still_load(store):
                             'summary': 'Older run.', 'created_at': '2026-12-01T00:00:00+00:00'})
     snapshot = store.snapshot_for('I1')
     assert snapshot['runs'][0]['id'] == 'old' and snapshot['leads'] == []
+
+
+class SleepyRunner(CodexRunner):
+    """Runs a stand-in for Codex that makes one web search, then hangs."""
+
+    def status(self):
+        return {'available': True}
+
+    @staticmethod
+    def command(workspace, auth, web_search, model=None, reasoning_effort='low'):
+        event = json.dumps({'type': 'item.completed', 'item': {'type': 'web_search', 'action': {'type': 'search'}}})
+        return [sys.executable, '-c', f'import sys, time; print({event!r}, flush=True); time.sleep(30)']
+
+
+def test_a_timed_out_run_still_reports_its_usage(tmp_path):
+    auth = tmp_path/'auth.json'; auth.write_text('{}')
+    runner = SleepyRunner(tmp_path/'runtime', auth)
+    with pytest.raises(CodexUnavailable, match='limit'):
+        runner._execute('prompt', True, 'gpt-test', 'low', {'seconds': 1, 'budget': 10, 'hard_stop': 15})
+    assert runner.last_usage['web_searches'] == 1 and runner.last_usage['duration_seconds'] >= 1
+
+
+def test_an_evaluate_run_without_web_search_may_still_propose():
+    method = type('M', (), {'text': 'Stand-in method.'})()
+    evaluate = CodexRunner.real_prompt({}, 'evaluate', False, method)
+    assert 'evaluate context.found_records, and propose only what they support' in evaluate
+    assert 'propose no changes' not in evaluate
+    assert 'propose no changes' in CodexRunner.real_prompt({}, 'investigate', False, method)
