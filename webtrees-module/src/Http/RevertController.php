@@ -10,6 +10,7 @@ use Fisharebest\Webtrees\Registry;
 use OpenRoots\WebtreesApi\ApiException;
 use OpenRoots\WebtreesApi\Json;
 use OpenRoots\WebtreesApi\NameEdit;
+use OpenRoots\WebtreesApi\RecordSerializer;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 
@@ -52,8 +53,10 @@ final class RevertController extends ApiController
         }
 
         $this->requireModeratedWrites();
+        $this->lockForEdit($tree, $row->xref, RecordSerializer::version($gedcom['stored']));
 
         $edit   = NameEdit::revert($gedcom['stored'], $row->old_gedcom, $row->new_gedcom);
+        $this->requirePreviewVisible($edit, fn (): array => NameEdit::revert($gedcom['visible'], $this->privatized($record, $row->old_gedcom), $this->privatized($record, $row->new_gedcom)), ['old_names', 'new_names']);
         $result = [
             'xref'          => $row->xref,
             'reverts'       => (int) $row->change_id,

@@ -54,6 +54,8 @@ TOKEN_SHA256=$(printf '%s' "$TOKEN" | sha256sum | cut -d' ' -f1)
         php index.php user-setting apiuser canadmin 1 >/dev/null
         php index.php user memberuser --create --real-name "Member" --email member@example.test --password "$PASSWORD" >/dev/null
         php index.php user-tree-setting memberuser demo canedit access >/dev/null
+        php index.php user editoruser --create --real-name "Editor" --email editor@example.test --password "$PASSWORD" >/dev/null
+        php index.php user-tree-setting editoruser demo canedit edit >/dev/null
 
         # Show names of private people to managers only (webtrees default: members).
         php index.php tree-setting demo SHOW_LIVING_NAMES 0 >/dev/null

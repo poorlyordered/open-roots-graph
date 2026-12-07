@@ -195,6 +195,25 @@ $latest = api('/trees/demo/individuals/I100000000002', $token)['json'];
 check('auto-accept refused 409', 409, send('PUT', $names_route, $token, [...$request, 'expected_version' => $latest['version'] ?? ''])['status']);
 exec('php index.php user-setting apiuser auto_accept 0 2>&1');
 
+// An Editor may edit, but does not see confidential Casey. Link Alex's name to Casey
+// for a moment (in the throwaway database): a preview would then show a link the read
+// routes hide, so it is refused. Hidden parts outside the names do not block an edit:
+// Alex's confidential fact stays hidden and the plain preview still works.
+$alex_db     = new PDO('sqlite:data/test.sqlite');
+$alex_stored = (string) $alex_db->query("SELECT i_gedcom FROM individuals WHERE i_id = 'I100000000001'")->fetchColumn();
+$set_alex    = static fn (string $text) => $alex_db->prepare("UPDATE individuals SET i_gedcom = ? WHERE i_id = 'I100000000001'")->execute([$text]);
+$config = 'data/openroots-api.ini.php';
+file_put_contents($config, str_replace('user = "apiuser"', 'user = "editoruser"', (string) file_get_contents($config)));
+check('acting user is now the editor', 'editoruser', api('/status', $token)['json']['user'] ?? null);
+$alex_request = ['names' => [['given' => 'Alex', 'surname' => 'Morgan', 'type' => 'birth']], 'original_text' => 'Alex Morgan', 'dry_run' => true];
+$set_alex(preg_replace('/^(1 NAME[^\n]*)$/m', "$1\n2 ASSO @I100000000003@", $alex_stored, 1));
+$editor_alex = api('/trees/demo/individuals/I100000000001', $token)['json'];
+check('editor preview of a name linked to a hidden person 403', 403, send('PUT', '/trees/demo/individuals/I100000000001/names', $token, [...$alex_request, 'expected_version' => $editor_alex['version'] ?? ''])['status']);
+$set_alex($alex_stored);
+check('editor preview with a hidden fact outside the names 200', 200, send('PUT', '/trees/demo/individuals/I100000000001/names', $token, [...$alex_request, 'expected_version' => $alex['json']['version'] ?? ''])['status']);
+check('editor preview of a fully visible person 200', 200, send('PUT', $names_route, $token, [...$request, 'names' => [['given' => 'Jordan', 'surname' => 'Sample', 'type' => 'birth']], 'expected_version' => $latest['version'] ?? '', 'dry_run' => true])['status']);
+file_put_contents($config, str_replace('user = "editoruser"', 'user = "apiuser"', (string) file_get_contents($config)));
+
 // Switch the API to a plain member of the tree. The config file is read on every request.
 $config = 'data/openroots-api.ini.php';
 file_put_contents($config, str_replace('user = "apiuser"', 'user = "memberuser"', (string) file_get_contents($config)));

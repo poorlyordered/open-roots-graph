@@ -52,10 +52,12 @@ final class NamesController extends ApiController
         }
 
         $this->requireModeratedWrites();
+        $this->lockForEdit($tree, $xref, $expected);
 
         $user = Auth::user();
         $note = NameEdit::noteBlock($original, gmdate('Y-m-d'), $user->realName() . ' (' . $user->userName() . ')', $review);
         $edit = NameEdit::apply($gedcom['stored'], $names, $note);
+        $this->requirePreviewVisible($edit, static fn (): array => NameEdit::apply($gedcom['visible'], $names, $note), ['old_names', 'new_names', 'carried', 'dropped']);
 
         $result = [
             'xref'      => $xref,
