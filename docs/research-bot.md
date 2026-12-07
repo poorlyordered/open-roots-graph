@@ -2,6 +2,14 @@
 
 Research runs one deceased person through Codex CLI, signed in with ChatGPT (no OpenAI API key, no OpenRouter). The bot follows GRA, the Genealogical Research Assistant by Steve Little: a research method aligned with the Genealogical Proof Standard. Approved findings go to webtrees as pending changes, cited to a webtrees Source, and reach the tree only when a moderator accepts them there.
 
+## Where it is in the app
+
+- **Person page, Research tab** (`/people/{xref}?tab=research`): start a run (goal, web search, model and effort, a preview of exactly what is sent, and the two confirmations), then read the summary, the "Start here" list, the evidence table, conflicts and searches. Check sources in the source register, keep notebook notes, and send, reject, withdraw or revert proposals.
+- **Review, Research tab**: every proposal waiting for review or pending in webtrees, across people. Send to webtrees opens a dialog to pick the record to cite and the webtrees Source (an existing one found by title, or a new one), preview the change, then send it.
+- **Queue**: tasks for a missing date or place have a "Research this" link.
+
+The old `/assistant` page is gone.
+
 ## The research method (GRA)
 
 GRA is licensed CC-BY-NC-SA-4.0, so it is not part of this repository. The API host keeps the GRA folder (`SKILL.md` and `references/`) and `RESEARCH_METHOD_DIR` points to it. Without it, runs refuse to start and say so.

@@ -48,21 +48,5 @@ body {
 @layer base {
   a { color: var(--color-accent); }
   a:hover { color: var(--color-accent-dark); }
-  .legacy a { color: inherit; }
 }
 
-/* Older pages keep their dark look until each one is rebuilt. */
-.legacy {
-  --background: #0a0a1a;
-  --foreground: #e0e0e0;
-  --accent: #4488ff;
-  --accent-pink: #ff6688;
-  --accent-green: #44cc88;
-  --accent-orange: #ffaa44;
-  --surface: #141428;
-  --surface-hover: #1a1a3a;
-  --border: rgba(100, 100, 200, 0.2);
-  background: var(--background);
-  color: var(--foreground);
-  min-height: 100%;
-}

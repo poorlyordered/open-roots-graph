@@ -57,6 +57,7 @@ export default function QueuePage() {
                   <Chip tone={t.kind === "adoption" || t.kind === "graph-parents" ? "open" : "plain"}>{KIND_LABELS[t.kind]}</Chip>
                   <div className="flex gap-3 text-[13px]">
                     <Link href={`/people/${t.person.xref}${t.tab === "facts" ? "" : `?tab=${t.tab}`}`}>Open</Link>
+                    {t.kind === "vital" && <Link href={`/people/${t.person.xref}?tab=research`}>Research this</Link>}
                     <button type="button" onClick={() => toggleSkip(t.id)} className="text-muted underline-offset-2 hover:underline">Skip for now</button>
                   </div>
                 </div>

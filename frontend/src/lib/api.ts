@@ -152,12 +152,6 @@ export async function getDashboardStats() {
   )
 }
 
-export async function getSuggestions() {
-  return fetchApi<{ success: boolean; data: import("./types").Suggestion[] }>(
-    "/api/assistant/suggestions"
-  )
-}
-
 export async function getEvidenceSummary() {
   return fetchApi<{ success: boolean; data: import("./types").EvidenceSummary }>(
     "/api/evidence/summary"
@@ -218,63 +212,4 @@ export async function patchConflict(conflictId: string, body: { status: string; 
   })
   if (!res.ok) throw new Error(`API error: ${res.status}`)
   return res.json()
-}
-
-export async function streamChat(
-  message: string,
-  history: import("./types").ChatMessage[],
-  mode: import("./types").ChatMode,
-  onChunk: (chunk: import("./types").StreamChunk) => void,
-): Promise<AbortController> {
-  const controller = new AbortController()
-  const res = await fetch(`${API_BASE}/api/assistant/chat`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      message,
-      history: history.map((m) => ({ role: m.role, content: m.content })),
-      mode,
-    }),
-    signal: controller.signal,
-  })
-
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({ detail: res.statusText }))
-    onChunk({ type: "error", content: err.detail || "Request failed" })
-    onChunk({ type: "done", content: "" })
-    return controller
-  }
-
-  const reader = res.body?.getReader()
-  if (!reader) {
-    onChunk({ type: "error", content: "No response stream" })
-    onChunk({ type: "done", content: "" })
-    return controller
-  }
-
-  const decoder = new TextDecoder()
-  let buffer = ""
-
-  while (true) {
-    const { done, value } = await reader.read()
-    if (done) break
-    buffer += decoder.decode(value, { stream: true })
-
-    const lines = buffer.split("\n\n")
-    buffer = lines.pop() || ""
-
-    for (const line of lines) {
-      const trimmed = line.trim()
-      if (trimmed.startsWith("data: ")) {
-        try {
-          const chunk = JSON.parse(trimmed.slice(6))
-          onChunk(chunk)
-        } catch {
-          // skip malformed chunks
-        }
-      }
-    }
-  }
-
-  return controller
 }
