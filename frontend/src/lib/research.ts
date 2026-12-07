@@ -21,7 +21,7 @@ export type Finding = {
   id: string; run_id: string; kind: string; text: string; source_ids: string[]
   evidence_type?: string; confidence?: string
 }
-export type ProposalStatus = "pending" | "rejected" | "sent" | "accepted" | "rejected_in_webtrees" | "withdrawn" | "reverted" | "applied" | string
+export type ProposalStatus = "pending" | "rejected" | "sent" | "accepted" | "rejected_in_webtrees" | "withdrawn" | "reverting" | "reverted" | "applied" | string
 export type Proposal = {
   id: string; person_id: string; xref?: string; name?: string; run_id: string; field: string; before: string; after: string
   rationale: string; confidence: string; source_ids: string[]; status: ProposalStatus; created_at: string
@@ -96,12 +96,13 @@ export const addNote = (xref: string, text: string) => researchApi(`${person(xre
 
 export function proposalState(p: Proposal): { label: string; tone: "ok" | "open" | "plain" | "bad" | "info" } {
   switch (p.status) {
-    case "pending": return p.in_webtrees === false ? { label: "Not in webtrees yet", tone: "plain" } : { label: "Waiting for review", tone: "open" }
+    case "pending": return { label: "Waiting for review", tone: "open" }
     case "sent": return { label: `Pending in webtrees · change ${p.change_id}`, tone: "info" }
     case "accepted": return { label: "Accepted in webtrees", tone: "ok" }
     case "rejected_in_webtrees": return { label: "Rejected in webtrees", tone: "bad" }
     case "withdrawn": return { label: "Withdrawn", tone: "plain" }
-    case "reverted": return { label: `Revert sent · change ${p.revert_change_id}`, tone: "plain" }
+    case "reverting": return { label: `Revert pending in webtrees · change ${p.revert_change_id}`, tone: "info" }
+    case "reverted": return { label: "Reverted in webtrees", tone: "plain" }
     case "rejected": return { label: "Rejected", tone: "plain" }
     case "applied": return { label: "Applied to the graph (older version)", tone: "plain" }
     default: return { label: p.status, tone: "plain" }

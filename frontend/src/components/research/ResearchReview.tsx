@@ -6,9 +6,9 @@ import { Chip, Panel } from "@/components/ui"
 import { ProposalActions } from "./ProposalActions"
 import { CONFIDENCE_LABELS, FIELD_LABELS, loadProposals, loadWorkspace, proposalState, type Proposal, type Workspace } from "@/lib/research"
 
-const OPEN = new Set(["pending", "sent"])
+const OPEN = new Set(["pending", "sent", "reverting"])
 
-/** Research proposals across people: waiting for review, or sent and waiting in webtrees. */
+/** Research proposals across people: waiting for review, or sent (or a revert sent) and waiting in webtrees. */
 export function ResearchReview({ onCount }: { onCount: (n: number) => void }) {
   const [rows, setRows] = useState<Proposal[] | null>(null)
   const [spaces, setSpaces] = useState<Record<string, Workspace>>({})

@@ -58,7 +58,7 @@ export function SendDialog({ xref, name, proposal, sources, mode, onDone, onClos
     try {
       if (mode === "revert") {
         const done = await revertProposal(xref, proposal.id, false)
-        onDone(`Sent the revert to webtrees as pending change ${done.change_id}. Accept it in webtrees under Pending changes.`)
+        onDone(`Sent the revert to webtrees as pending change ${done.change_id}. Accept it in webtrees under Pending changes; until then the fact stays as it is.`)
         return
       }
       const result = await approveProposal(xref, proposal.id, body(dry_run))
