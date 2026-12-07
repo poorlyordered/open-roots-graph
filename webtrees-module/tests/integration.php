@@ -233,6 +233,15 @@ check('member search hides restricted Casey', ['I100000000001', 'I100000000002']
 $home = file_get_contents($base . '/index.php', false, stream_context_create(['http' => ['ignore_errors' => true, 'header' => ['User-Agent: OpenRootsGraph-tests/0.1']]]));
 check('webtrees home page still renders', true, is_string($home) && str_contains($home, '<html'));
 
+// A command-line install must seed webtrees' default tree, user and privacy rows:
+// the tree home page stores its default blocks under tree -1 and fails without it.
+// The tree is private, so the anonymous page above cannot show this; check the rows.
+$db = new PDO('sqlite:' . getcwd() . '/data/test.sqlite');
+check('webtrees seeded the default tree', 'DEFAULT_TREE', $db->query('SELECT gedcom_name FROM gedcom WHERE gedcom_id = -1')->fetchColumn());
+check('webtrees seeded the default user', 'DEFAULT_USER', $db->query('SELECT user_name FROM user WHERE user_id = -1')->fetchColumn());
+check('new tree got the default privacy rules', 5, (int) $db->query("SELECT COUNT(*) FROM default_resn WHERE gedcom_id = (SELECT gedcom_id FROM gedcom WHERE gedcom_name = 'demo')")->fetchColumn());
+check('webtrees logged no errors', 0, (int) $db->query("SELECT COUNT(*) FROM log WHERE log_type = 'error'")->fetchColumn());
+
 echo $failures === 0 ? "OK: {$checks} checks passed\n" : "{$failures} of {$checks} checks failed\n";
 
 exit($failures === 0 ? 0 : 1);
