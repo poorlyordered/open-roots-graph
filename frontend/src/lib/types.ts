@@ -106,25 +106,6 @@ export interface GraphData {
   links: GraphLink[]
 }
 
-export interface ChatMessage {
-  role: "user" | "assistant"
-  content: string
-  cypherQuery?: string
-  queryResults?: Record<string, unknown>[]
-}
-
-export interface StreamChunk {
-  type: "text" | "cypher" | "data" | "error" | "done"
-  content: string
-}
-
-export type ChatMode = "query" | "hypothesis" | "research"
-
-export interface Suggestion {
-  mode: ChatMode
-  text: string
-}
-
 export interface TimelineEvent {
   individual_id: string
   name: string

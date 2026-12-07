@@ -12,6 +12,7 @@ import {
 import { useTree } from "@/lib/useTree"
 import { loadGraphPerson } from "@/lib/graph"
 import type { IndividualDetail } from "@/lib/types"
+import { ResearchTab } from "@/components/research/ResearchTab"
 
 const TABS = [
   { id: "facts", label: "Facts" },
@@ -19,6 +20,7 @@ const TABS = [
   { id: "timeline", label: "Timeline" },
   { id: "family", label: "Family" },
   { id: "notes", label: "Notes and record" },
+  { id: "research", label: "Research" },
 ] as const
 type TabId = (typeof TABS)[number]["id"]
 
@@ -54,7 +56,7 @@ function PersonPage() {
   const counts: Record<TabId, string> = {
     facts: String(person.facts.length),
     evidence: String(evidenceCount(tree, person)),
-    timeline: "", family: "", notes: String(person.notes.length),
+    timeline: "", family: "", notes: String(person.notes.length), research: "",
   }
   const pick = (id: TabId) => router.replace(`/people/${xref}${id === "facts" ? "" : `?tab=${id}`}`, { scroll: false })
 
@@ -95,6 +97,7 @@ function PersonPage() {
           {tab === "timeline" && <TimelineTab tree={tree} person={person} />}
           {tab === "family" && <FamilyTab tree={tree} person={person} />}
           {tab === "notes" && <NotesTab person={person} />}
+          {tab === "research" && <ResearchTab xref={person.xref} onChanged={reload} />}
         </div>
         <aside className="flex flex-[1_1_300px] flex-col gap-3.5">
           <FamilyCard tree={tree} person={person} />

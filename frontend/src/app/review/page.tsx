@@ -10,10 +10,13 @@ import { gedcomLines, nameText, reviewName, type NameReview } from "@/lib/names"
 import { displayName, placeLevel, placeProblems, type Individual as TreeIndividual } from "@/lib/tree"
 import type { Conflict, Individual as GraphIndividual, Place } from "@/lib/types"
 import { useTree } from "@/lib/useTree"
+import { ResearchReview } from "@/components/research/ResearchReview"
+import { loadProposals } from "@/lib/research"
 import { changeState, loadSent, revertChange, saveSent, withdrawChange, writeNames, type NameWriteResult, type SentChange } from "@/lib/webtreesWrite"
 
 const KINDS = [
   { id: "names", label: "Names" },
+  { id: "research", label: "Research" },
   { id: "places", label: "Places" },
   { id: "conflicts", label: "Conflicts" },
 ] as const
@@ -33,11 +36,13 @@ function ReviewPage() {
   const [places, setPlaces] = useState<Place[] | null>(null)
   const [conflicts, setConflicts] = useState<Conflict[] | null>(null)
   const [failed, setFailed] = useState<string | null>(null)
+  const [researchCount, setResearchCount] = useState<number | null>(null)
 
   useEffect(() => {
     loadGraphPeople().then(setPeople).catch((e: Error) => setFailed(e.message))
     getPlaces().then((r) => setPlaces(r.data)).catch(() => setPlaces([]))
     getConflicts({ status: "open", limit: 200 }).then((r) => setConflicts(r.data)).catch(() => setConflicts([]))
+    loadProposals("pending").then((r) => setResearchCount(r.data.length)).catch(() => undefined)
   }, [])
 
   const names = useMemo(() => (people || []).map((p) => ({ p, r: reviewName(p.name) })).filter((x): x is { p: GraphIndividual; r: NameReview } => !!x.r), [people])
@@ -48,11 +53,11 @@ function ReviewPage() {
     return { p, problems }
   }).filter((x) => x.problems.length), [places])
 
-  const counts: Record<Kind, number | null> = { names: people ? names.length : null, places: places ? placeRows.length : null, conflicts: conflicts ? conflicts.length : null }
+  const counts: Record<Kind, number | null> = { names: people ? names.length : null, research: researchCount, places: places ? placeRows.length : null, conflicts: conflicts ? conflicts.length : null }
 
   return (
     <Page>
-      <PageHeader title="Review" intro="Things in the research graph that need a decision before they go into webtrees. Apply to webtrees sends a pending change; nothing reaches the tree until you accept it in webtrees." />
+      <PageHeader title="Review" intro="Things that need a decision before they go into webtrees: names and places from the research graph, and changes proposed by research. Sending one makes a webtrees pending change; nothing reaches the tree until you accept it in webtrees." />
       <div role="tablist" aria-label="What to review" className="flex flex-wrap gap-1 border-b border-line">
         {KINDS.map((k) => (
           <button key={k.id} type="button" role="tab" aria-selected={kind === k.id} onClick={() => router.replace(k.id === "names" ? "/review" : `/review?kind=${k.id}`, { scroll: false })}
@@ -63,6 +68,7 @@ function ReviewPage() {
       </div>
       {failed && kind === "names" && <TreeState error={`The research graph did not answer: ${failed}`} reload={() => location.reload()} />}
       {kind === "names" && people && <NamesReview rows={names} />}
+      {kind === "research" && <ResearchReview onCount={setResearchCount} />}
       {kind === "places" && places && <PlacesReview rows={placeRows} total={places.length} />}
       {kind === "conflicts" && conflicts && <ConflictsReview rows={conflicts} onChange={setConflicts} />}
       {((kind === "names" && !people && !failed) || (kind === "places" && !places) || (kind === "conflicts" && !conflicts)) && <p className="text-muted" role="status">Reading the research graph…</p>}

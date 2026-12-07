@@ -22,9 +22,6 @@ const GROUPS: { title: string; items: Item[] }[] = [
     { href: "/network", label: "Network" },
     { href: "/statistics", label: "Statistics" },
   ] },
-  { title: "OLDER VIEWS", items: [
-    { href: "/assistant", label: "Research assistant" },
-  ] },
 ]
 
 function active(pathname: string, href: string) {
