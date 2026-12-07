@@ -18,8 +18,10 @@ class CodexUnavailable(Exception):
 
 # Codex otherwise downloads OpenAI's curated plugins into the run's fresh CODEX_HOME
 # and starts their MCP servers, and starts a code-mode host. A run needs none of it.
+# Never add code_mode_host here: in Codex 0.166 web search runs through the
+# code-mode host, and turning it off makes every search fail.
 OFF_SWITCHES = [flag for name in (
-    'plugins', 'remote_plugin', 'plugin_discovery_prefetch', 'code_mode_host', 'skill_mcp_dependency_install',
+    'plugins', 'remote_plugin', 'plugin_discovery_prefetch', 'skill_mcp_dependency_install',
     'skill_search', 'hooks', 'unified_exec', 'computer_use', 'in_app_browser', 'browser_use_external',
     'image_generation', 'tool_suggest', 'goals') for flag in ('-c', f'features.{name}=false')]
 # Codex's default limits, for callers that pass none.

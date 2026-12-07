@@ -94,9 +94,15 @@ def test_limits_per_effort_and_range_checked_overrides(tmp_path):
 
 def test_runs_have_plugins_and_tools_switched_off(tmp_path):
     args = CodexRunner.command(tmp_path, tmp_path, True, 'gpt-test', 'medium')
-    for name in ('plugins', 'remote_plugin', 'code_mode_host', 'unified_exec', 'computer_use'):
+    for name in ('plugins', 'remote_plugin', 'unified_exec', 'computer_use'):
         assert f'features.{name}=false' in args
     assert set(OFF_SWITCHES) <= set(args) and args.index(OFF_SWITCHES[1]) > args.index('/usr/local/bin/codex')
+
+
+def test_web_search_keeps_the_code_mode_host(tmp_path):
+    # Codex 0.166 sends web search through the code-mode host; turning it off breaks search.
+    args = CodexRunner.command(tmp_path, tmp_path, True, 'gpt-test', 'medium')
+    assert 'features.code_mode_host=false' not in args and 'web_search="live"' in args
 
 
 def events(*items):
