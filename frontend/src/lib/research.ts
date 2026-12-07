@@ -9,6 +9,7 @@ export const GOALS = [
   { id: "investigate", label: "Investigate birth and death", detail: "Looks for records that settle the dates and places. The only goal that can propose changes, and only with web search on." },
   { id: "research_plan", label: "Write a research plan", detail: "A prioritized plan: where to look first, at what cost, and the family and neighbours worth tracing." },
   { id: "find_sources", label: "Find sources", detail: "Record collections and original records worth checking." },
+  { id: "evaluate", label: "Evaluate found records", detail: "Judges the records you found from leads, and can propose a change or a citation they support." },
 ] as const
 export type Goal = (typeof GOALS)[number]["id"]
 
@@ -16,6 +17,7 @@ export type ResearchSource = {
   id: string; key?: string; title: string; url: string; repository: string; record_locator: string; relevance: string
   status: "unverified_lead" | "verified_record" | "user_added_lead" | string; created_at: string; review_note?: string; run_id?: string
   source_type?: string; information_type?: string; informant?: string
+  origin?: "lead_result"; transcription?: string; identity_match?: string; lead_id?: string
 }
 export type Finding = {
   id: string; run_id: string; kind: string; text: string; source_ids: string[]
@@ -23,7 +25,7 @@ export type Finding = {
 }
 export type ProposalStatus = "pending" | "rejected" | "sent" | "accepted" | "rejected_in_webtrees" | "withdrawn" | "reverting" | "reverted" | "applied" | string
 export type Proposal = {
-  id: string; person_id: string; xref?: string; name?: string; run_id: string; field: string; before: string; after: string
+  id: string; person_id: string; xref?: string; name?: string; run_id: string; action?: "change" | "cite"; field: string; before: string; after: string
   rationale: string; confidence: string; source_ids: string[]; status: ProposalStatus; created_at: string
   in_webtrees?: boolean; change_id?: number; change_ids?: number[]; revert_change_id?: number; reject_reason?: string
   webtrees_source?: { xref: string | null; title?: string; new: boolean; change_id?: number } | null
@@ -37,7 +39,30 @@ export type Run = {
   conflicts?: { question: string; status: "resolved" | "deferred"; resolution: string; evidence: { source_key: string; source_id: string | null; statement: string; assessment: string }[] }[]
   searches?: { what: string; where: string; outcome: "found" | "nothing_found" | "not_accessible"; note: string }[]
   dropped_proposals?: { field: string; value: string; reason: string }[]
+  leads_added?: number; usage?: RunUsage; limits?: { seconds: number; budget: number; hard_stop: number }
 }
+export type RunUsage = {
+  duration_seconds: number; web_searches: number; searches: number; page_opens: number; search_budget: number
+  tokens: Record<string, number> | null
+}
+export type LeadAccess = "free" | "sign_in" | "paywall" | "written_request" | "in_person"
+export type LeadStatus = "open" | "in_progress" | "found" | "nothing_found" | "not_accessible" | "dismissed"
+export type Lead = {
+  id: string; person_id: string; xref: string; name: string; run_id: string; status: LeadStatus; created_at: string
+  subject: string; record_type: string; title: string; where: string; url: string; search_terms: string; locator_hint: string
+  proves: string; access: LeadAccess; priority: "high" | "medium" | "low"
+  result?: { searches: { what: string; where: string; outcome: string }[]; notes: string; source_id: string | null }
+}
+export type LeadRecord = {
+  title: string; url: string; repository: string; record_locator: string; transcription: string
+  source_type: string; information_type: string; informant: string; identity_match: string
+}
+export type LeadResult = {
+  outcome: "found" | "nothing_found" | "not_accessible"; record: LeadRecord | null
+  searches: { what: string; where: string; outcome: string }[]; notes: string
+}
+export type Limits = { minutes: Record<string, number>; searches: Record<string, number>; runs_per_day: number }
+export type Usage = { day: string; runs: number; web_searches: number; seconds: number; limits: Limits }
 export type ResearchPerson = {
   xref: string; person_id: string; name: string; in_webtrees: boolean; in_graph: boolean; webtrees_version: string | null
   has_pending: boolean; recorded_death: boolean; context_version: string
@@ -49,11 +74,13 @@ export type Workspace = {
   codex: { available: boolean; subscription_signed_in: boolean; isolation_available: boolean }
   method: MethodStatus
   runs: Run[]; sources: ResearchSource[]; findings: Finding[]; proposals: Proposal[]; notes: { id: string; text: string; created_at: string }[]
+  leads?: Lead[]
 }
 export type Preview = { person: ResearchPerson; context: unknown; context_version: string }
 export type ModelCatalog = {
   models: { id: string; name: string; default_effort: string; efforts: { value: string; description: string }[] }[]
   preferences: { model: string; reasoning_effort: string }
+  limits?: Limits
 }
 export type FactPreview = {
   dry_run: boolean; status: "preview" | "pending"; change_id?: number; change_ids?: number[]
@@ -82,6 +109,13 @@ export const loadPreview = (xref: string) => researchApi<Preview>(`${person(xref
 export const loadModels = () => researchApi<ModelCatalog>("/settings")
 export const loadMethod = () => researchApi<MethodStatus>("/method")
 export const loadProposals = (status: "pending" | "all" = "pending") => researchApi<{ data: Proposal[] }>(`/proposals?status=${status}`)
+export const loadLeads = (status: "active" | "all" = "active") => researchApi<{ data: Lead[] }>(`/leads?status=${status}`)
+export const loadUsage = () => researchApi<Usage>("/usage")
+export const loadBrief = (xref: string, id: string) => researchApi<{ lead: Lead; brief: string }>(`${person(xref)}/leads/${id}/brief`)
+export const setLeadStatus = (xref: string, id: string, status: "open" | "in_progress" | "dismissed") =>
+  researchApi<Lead>(`${person(xref)}/leads/${id}/status`, { status })
+export const saveLeadResult = (xref: string, id: string, result: LeadResult) =>
+  researchApi<{ lead: Lead; source: ResearchSource | null }>(`${person(xref)}/leads/${id}/result`, result)
 
 export const startRun = (xref: string, body: { goal: Goal; web_search: boolean; model: string; reasoning_effort: string; expected_context_version: string }) =>
   researchApi<Run>(`${person(xref)}/runs`, { ...body, confirmed_deceased: true, confirmed_sharing: true })
@@ -112,4 +146,38 @@ export function proposalState(p: Proposal): { label: string; tone: "ok" | "open"
 export const CONFIDENCE_LABELS: Record<string, string> = {
   proved: "Proved", probable: "Probable", possible: "Possible", not_proved: "Not proved", disproved: "Disproved", not_applicable: "",
   high: "High", medium: "Medium", low: "Low",
+}
+
+export const ACCESS_LABELS: Record<LeadAccess, string> = {
+  free: "Free online", sign_in: "Needs a sign-in", paywall: "Subscription site", written_request: "Written request", in_person: "In person",
+}
+export const LEAD_STATUS: Record<LeadStatus, { label: string; tone: "ok" | "open" | "plain" | "bad" | "info" }> = {
+  open: { label: "Open", tone: "open" }, in_progress: { label: "In progress", tone: "info" }, found: { label: "Found", tone: "ok" },
+  nothing_found: { label: "Nothing found", tone: "plain" }, not_accessible: { label: "Not accessible", tone: "plain" },
+  dismissed: { label: "Dismissed", tone: "plain" },
+}
+
+const OUTCOMES = new Set(["found", "nothing_found", "not_accessible"])
+const RECORD_FIELDS = ["title", "url", "repository", "record_locator", "transcription", "source_type", "information_type", "informant", "identity_match"] as const
+
+/** The JSON block an agent ended its answer with: the last fenced json block, or the whole text. */
+export function parseLeadResult(text: string): LeadResult {
+  const blocks = [...text.matchAll(/```(?:json)?\s*([\s\S]*?)```/g)].map((m) => m[1])
+  const raw = blocks.length ? blocks[blocks.length - 1] : text
+  let data: unknown
+  try { data = JSON.parse(raw.trim()) } catch { throw new Error("No JSON block found. Paste the agent’s whole answer, or the JSON block at its end.") }
+  if (!data || typeof data !== "object") throw new Error("The JSON block is not an object.")
+  const d = data as Record<string, unknown>
+  if (typeof d.outcome !== "string" || !OUTCOMES.has(d.outcome)) throw new Error("The outcome must be found, nothing_found or not_accessible.")
+  let record: LeadRecord | null = null
+  if (d.record && typeof d.record === "object") {
+    const r = d.record as Record<string, unknown>
+    record = Object.fromEntries(RECORD_FIELDS.map((k) => [k, typeof r[k] === "string" ? (r[k] as string).trim() : ""])) as LeadRecord
+    record.source_type = record.source_type.toLowerCase(); record.information_type = record.information_type.toLowerCase()
+  }
+  if (d.outcome === "found" && !record) throw new Error("A found result needs its record.")
+  const searches = Array.isArray(d.searches) ? d.searches.filter((x): x is Record<string, string> => !!x && typeof x === "object")
+    .map((x) => ({ what: String(x.what ?? ""), where: String(x.where ?? ""), outcome: OUTCOMES.has(String(x.outcome)) ? String(x.outcome) : "nothing_found" }))
+    .filter((x) => x.what && x.where).slice(0, 20) : []
+  return { outcome: d.outcome as LeadResult["outcome"], record: d.outcome === "found" ? record : null, searches, notes: typeof d.notes === "string" ? d.notes.slice(0, 2000) : "" }
 }
