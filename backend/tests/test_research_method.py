@@ -76,6 +76,7 @@ def result(**change):
             {'action': 'Search county births', 'where': 'Example archive', 'cost': 'free', 'channel': 'online', 'why': 'Primary information.'}],
             'sources_to_search': ['County birth register'], 'fan_cluster': ['Parents in the 1850 household']},
         'conflicts': [], 'searches': [{'what': 'Ada Example birth', 'where': 'Example archive', 'outcome': 'nothing_found', 'note': ''}],
+        'leads': [],
     }
     return {**base, **change}
 

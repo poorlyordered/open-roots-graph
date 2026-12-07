@@ -1,8 +1,8 @@
+import ipaddress
 from typing import Literal
 from urllib.parse import urlsplit
-import ipaddress
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class StrictModel(BaseModel):
@@ -42,7 +42,8 @@ class SourceDraft(StrictModel):
 # direct, indirect or negative. Conclusions use the GPS proof levels. Every field is
 # required (Codex output schemas are strict); "[cannot fill]" is GRA's visible
 # placeholder for a classification the evidence cannot support.
-SCHEMA_VERSION = 2
+# Version 3 adds leads (records for the user to follow up) and cite proposals.
+SCHEMA_VERSION = 3
 CANNOT_FILL = "[cannot fill]"
 
 
@@ -61,6 +62,8 @@ class FindingDraft(StrictModel):
 
 
 class ProposalDraft(StrictModel):
+    # change: a new value. cite: the value webtrees already holds, now with a source.
+    action: Literal["change", "cite"]
     field: Literal["birth_date", "birth_place", "death_date", "death_place"]
     value: str = Field(min_length=1, max_length=250)
     rationale: str = Field(min_length=1, max_length=2500)
@@ -104,6 +107,28 @@ class SearchDraft(StrictModel):
     note: str = Field(max_length=800)
 
 
+ACCESS = Literal["free", "sign_in", "paywall", "written_request", "in_person"]
+
+
+class LeadDraft(StrictModel):
+    """A record the run located but could not open or read: work for the user."""
+    subject: str = Field(min_length=1, max_length=200)
+    record_type: str = Field(min_length=1, max_length=120)
+    title: str = Field(min_length=1, max_length=250)
+    where: str = Field(min_length=1, max_length=300)
+    url: str = Field(max_length=2000)
+    search_terms: str = Field(max_length=500)
+    locator_hint: str = Field(max_length=300)
+    proves: str = Field(min_length=1, max_length=800)
+    access: ACCESS
+    priority: Literal["high", "medium", "low"]
+
+    @field_validator("url")
+    @classmethod
+    def optional_public_url(cls, value):
+        return SourceDraft.public_url(value) if value else value
+
+
 class ResearchResult(StrictModel):
     summary: str = Field(min_length=1, max_length=4000)
     sources: list[EvidenceSource] = Field(max_length=15)
@@ -112,6 +137,7 @@ class ResearchResult(StrictModel):
     plan: ResearchPlan | None
     conflicts: list[ConflictDraft] = Field(max_length=6)
     searches: list[SearchDraft] = Field(max_length=30)
+    leads: list[LeadDraft] = Field(max_length=8)
 
 
 class NoteRequest(StrictModel):
@@ -123,7 +149,7 @@ class SourceRequest(SourceDraft):
 
 
 class RunRequest(StrictModel):
-    goal: Literal["investigate", "research_plan", "find_sources"]
+    goal: Literal["investigate", "research_plan", "find_sources", "evaluate"]
     web_search: bool = False
     model: str | None = Field(default=None, max_length=81)
     reasoning_effort: str | None = Field(default=None, max_length=12)
@@ -165,3 +191,48 @@ class SourceVerificationRequest(StrictModel):
 class ModelPreferenceRequest(StrictModel):
     model: str = Field(min_length=1, max_length=81)
     reasoning_effort: str = Field(min_length=1, max_length=12)
+
+
+class LimitsRequest(StrictModel):
+    limits: dict
+
+
+class LeadStatusRequest(StrictModel):
+    status: Literal["open", "in_progress", "dismissed"]
+
+
+class LeadSearch(StrictModel):
+    what: str = Field(min_length=1, max_length=500)
+    where: str = Field(min_length=1, max_length=300)
+    outcome: Literal["found", "nothing_found", "not_accessible"]
+
+
+class LeadRecord(StrictModel):
+    title: str = Field(min_length=1, max_length=250)
+    url: str = Field(max_length=2000)
+    repository: str = Field(max_length=250)
+    record_locator: str = Field(min_length=1, max_length=248)
+    transcription: str = Field(min_length=1, max_length=4000)
+    source_type: Literal["original", "derivative", "authored", "[cannot fill]"]
+    information_type: Literal["primary", "secondary", "indeterminate", "[cannot fill]"]
+    informant: str = Field(max_length=300)
+    identity_match: str = Field(min_length=1, max_length=1500)
+
+    @field_validator("url")
+    @classmethod
+    def optional_public_url(cls, value):
+        return SourceDraft.public_url(value) if value else value
+
+
+class LeadResult(StrictModel):
+    """What the user, or the agent they handed the brief to, found. Pasted into the app."""
+    outcome: Literal["found", "nothing_found", "not_accessible"]
+    record: LeadRecord | None = None
+    searches: list[LeadSearch] = Field(default_factory=list, max_length=20)
+    notes: str = Field(default="", max_length=2000)
+
+    @model_validator(mode="after")
+    def record_when_found(self):
+        if self.outcome == "found" and self.record is None:
+            raise ValueError("A found result needs the record")
+        return self
