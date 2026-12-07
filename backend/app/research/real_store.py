@@ -176,8 +176,9 @@ class RealResearchStore(ResearchStore):
             for record in run['context'].get('found_records') or []:
                 keys[record['key']] = record['key'].removeprefix('record:')
             def ids(source_keys):
-                if any(key not in keys for key in source_keys):
-                    raise WorkspaceError('A finding or proposal cites an unknown source.')
+                unknown = [key for key in source_keys if key not in keys]
+                if unknown:
+                    raise WorkspaceError(f'A finding or proposal cites an unknown source: {", ".join(unknown)[:120]}.')
                 return [keys[key] for key in source_keys]
             for source in result.sources:
                 self.put(db, 'sources', {**source.model_dump(), 'id': keys[source.key], 'person_id': person_id,
@@ -221,7 +222,7 @@ class RealResearchStore(ResearchStore):
             for conflict in result.conflicts:
                 for row in conflict.evidence:
                     if row.source_key and row.source_key not in keys:
-                        raise WorkspaceError('A conflict cites an unknown source.')
+                        raise WorkspaceError(f'A conflict cites an unknown source: {row.source_key[:120]}.')
             leads_added = self._add_leads(db, run, result)
             run.update(status='completed', summary=result.summary, completed_at=now(), leads_added=leads_added,
                        plan=result.plan.model_dump() if result.plan else None,
