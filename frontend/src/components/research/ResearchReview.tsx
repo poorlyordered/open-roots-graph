@@ -17,11 +17,14 @@ export function ResearchReview({ onCount }: { onCount: (n: number) => void }) {
 
   const refresh = useCallback(async () => {
     try {
-      const all = (await loadProposals("all")).data.filter((p) => OPEN.has(p.status) && p.xref)
-      setRows(all); onCount(all.filter((p) => p.status === "pending").length)
-      const people = [...new Set(all.map((p) => p.xref!))]
+      const listed = (await loadProposals("all")).data.filter((p) => OPEN.has(p.status) && p.xref)
+      const people = [...new Set(listed.map((p) => p.xref!))]
+      // Reading a person's workspace brings its proposals up to date with webtrees,
+      // so the rows come from there; the list only says whose to read.
       const loaded = await Promise.all(people.map((x) => loadWorkspace(x).then((w) => [x, w] as const).catch(() => null)))
-      setSpaces(Object.fromEntries(loaded.filter((x): x is readonly [string, Workspace] => !!x)))
+      const spaces = Object.fromEntries(loaded.filter((x): x is readonly [string, Workspace] => !!x))
+      const current = listed.map((p) => spaces[p.xref!]?.proposals.find((q) => q.id === p.id) ?? p).filter((p) => OPEN.has(p.status))
+      setSpaces(spaces); setRows(current); onCount(current.filter((p) => p.status === "pending").length)
       setError(null)
     } catch (e) { setError((e as Error).message) }
   }, [onCount])
