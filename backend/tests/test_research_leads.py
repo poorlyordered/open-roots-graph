@@ -252,6 +252,16 @@ def test_unknown_citations_are_dropped_not_fatal(store):
     assert [row['source_id'] is None for row in run['conflicts'][0]['evidence']] == [True, False]
 
 
+def test_runs_with_web_search_look_for_the_parents_household():
+    method = type('M', (), {'text': 'Stand-in method.'})()
+    prompt = CodexRunner.real_prompt({}, 'investigate', True, method, 10)
+    assert '## Family households' in prompt and 'head\u2019s name' in prompt
+    assert 'A household entry never supports a proposal' in prompt
+    assert prompt.index('## Family households') < prompt.index('# Person context')
+    for goal, web in (('investigate', False), ('research_plan', True), ('evaluate', False)):
+        assert '## Family households' not in CodexRunner.real_prompt({}, goal, web, method, 10)
+
+
 def test_the_prompt_forbids_citing_the_context():
     method = type('M', (), {'text': 'Stand-in method.'})()
     prompt = CodexRunner.real_prompt({'webtrees_record': {}}, 'investigate', True, method, 10)
