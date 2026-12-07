@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Open Roots API: a read-only JSON API for open-roots-graph.
+ * Open Roots API: a JSON API for open-roots-graph.
  *
  * Install by placing this folder in webtrees' modules_v4/ folder, named
  * openroots_api (letters, digits and underscores only).

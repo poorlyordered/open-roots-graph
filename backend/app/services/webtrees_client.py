@@ -1,10 +1,16 @@
-"""Read-only client for the Open Roots API module running inside webtrees."""
+"""Client for the Open Roots API module running inside webtrees.
+
+Reads return accepted data. The only writes are reviewed names, which the module
+stores as webtrees pending changes for a moderator to accept.
+"""
 from urllib.parse import quote
 
 import httpx
 
 API_PREFIX = "/api/openroots/v1"
 USER_AGENT = "OpenRootsGraph/0.1"
+# Module errors that describe the caller's request (or a stale record), not our set-up.
+PASSED_ON = {400, 403, 404, 409, 413, 422}
 
 
 class WebtreesError(Exception):
@@ -31,6 +37,15 @@ class WebtreesClient:
         return bool(self.base_url and self.token)
 
     def get(self, *segments: str, **params) -> dict:
+        return self.request("GET", *segments, **params)
+
+    def put(self, *segments: str, body: dict) -> dict:
+        return self.request("PUT", *segments, body=body)
+
+    def delete(self, *segments: str) -> dict:
+        return self.request("DELETE", *segments)
+
+    def request(self, method: str, *segments: str, body: dict | None = None, **params) -> dict:
         if not self.configured:
             raise WebtreesError(503, "webtrees is not configured.")
         route = API_PREFIX + "".join("/" + quote(s, safe="") for s in segments)
@@ -43,7 +58,8 @@ class WebtreesClient:
         try:
             with httpx.Client(transport=self.transport, timeout=self.timeout,
                               follow_redirects=False) as http:
-                response = http.get(f"{self.base_url}/index.php", params=query, headers=headers)
+                response = http.request(method, f"{self.base_url}/index.php", params=query, headers=headers,
+                                        json=body)
         except httpx.HTTPError as exc:
             raise WebtreesError(502, f"webtrees is unreachable ({type(exc).__name__}).") from exc
         try:
@@ -55,6 +71,6 @@ class WebtreesClient:
         if response.status_code != 200:
             message = (body.get("error") or {}).get("message") or "webtrees request failed."
             # Our token being refused is our configuration problem, not the caller's.
-            status = response.status_code if response.status_code in (400, 404) else 502
+            status = response.status_code if response.status_code in PASSED_ON else 502
             raise WebtreesError(status, message)
         return body

@@ -17,10 +17,13 @@ use Fisharebest\Webtrees\Module\ModuleCustomTrait;
 use Fisharebest\Webtrees\Registry;
 use Fisharebest\Webtrees\Services\UserService;
 use Fisharebest\Webtrees\Session;
+use OpenRoots\WebtreesApi\Http\ChangeController;
 use OpenRoots\WebtreesApi\Http\ChangesController;
 use OpenRoots\WebtreesApi\Http\FamilyController;
 use OpenRoots\WebtreesApi\Http\IndividualController;
+use OpenRoots\WebtreesApi\Http\NamesController;
 use OpenRoots\WebtreesApi\Http\RecordListController;
+use OpenRoots\WebtreesApi\Http\RevertController;
 use OpenRoots\WebtreesApi\Http\SearchController;
 use OpenRoots\WebtreesApi\Http\SourceController;
 use OpenRoots\WebtreesApi\Http\StatusController;
@@ -33,7 +36,8 @@ use Psr\Http\Server\RequestHandlerInterface;
 use Throwable;
 
 /**
- * A token-protected, read-only JSON API for open-roots-graph.
+ * A token-protected JSON API for open-roots-graph. It reads accepted data and
+ * writes reviewed names as pending changes for a moderator to accept.
  *
  * Routes live under /api/openroots/v1. The module is also a middleware: for its
  * own routes it checks the token, runs the request as the configured webtrees
@@ -43,7 +47,7 @@ final class OpenRootsApiModule extends AbstractModule implements ModuleCustomInt
 {
     use ModuleCustomTrait;
 
-    public const string VERSION = '0.1.0';
+    public const string VERSION = '0.2.0';
 
     public const string PREFIX = '/api/openroots/v1';
 
@@ -54,7 +58,7 @@ final class OpenRootsApiModule extends AbstractModule implements ModuleCustomInt
 
     public function description(): string
     {
-        return 'Read-only JSON API used by open-roots-graph.';
+        return 'JSON API used by open-roots-graph. Reads accepted data; writes only reviewed names, as pending changes.';
     }
 
     public function customModuleAuthorName(): string
@@ -77,8 +81,11 @@ final class OpenRootsApiModule extends AbstractModule implements ModuleCustomInt
             $routes->add('/trees/{tree}', TreeController::class);
             $routes->add('/trees/{tree}/records', RecordListController::class);
             $routes->add('/trees/{tree}/changes', ChangesController::class);
+            $routes->add('/trees/{tree}/changes/{change_id}', ChangeController::class);
+            $routes->add('/trees/{tree}/changes/{change_id}/revert', RevertController::class);
             $routes->add('/trees/{tree}/search', SearchController::class);
             $routes->add('/trees/{tree}/individuals/{xref}', IndividualController::class);
+            $routes->add('/trees/{tree}/individuals/{xref}/names', NamesController::class);
             $routes->add('/trees/{tree}/families/{xref}', FamilyController::class);
             $routes->add('/trees/{tree}/sources/{xref}', SourceController::class);
         });

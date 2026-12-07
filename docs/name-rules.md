@@ -9,7 +9,7 @@ The examples use invented names. Real family data does not go in this repository
 ## Principles
 
 1. **The graph keeps the original text.** Never rewrite the name that came from Ancestry in Neo4j. A structured split is a new claim that sits next to the original text.
-2. **webtrees gets the decided version.** Only a split that the user has approved goes into webtrees. Until the write path exists, a split goes in by re-import. After that, it goes in as a pending change.
+2. **webtrees gets the decided version.** Only a split that the user has approved goes into webtrees. It goes in as a pending change: Review › Names › Apply to webtrees shows the change, then sends it, and the change waits in webtrees' Pending changes until it is accepted there.
 3. **Never split silently.** The import flags every name that matches a pattern in this document. A flagged name goes on a review list. If a rule below is marked **Decided**, propose that split. If a name is unclear, ask.
 4. **Keep a record of the change.** Each split person gets a note in webtrees with this content:
    - the original Ancestry text, exactly as it was
