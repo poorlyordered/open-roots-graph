@@ -234,12 +234,28 @@ def test_a_cite_for_a_different_value_is_dropped(store):
     assert snapshot['proposals'] == [] and 'value webtrees holds' in snapshot['runs'][0]['dropped_proposals'][0]['reason']
 
 
-def test_unknown_record_keys_are_refused(store):
-    run = begin(store)
-    with pytest.raises(WorkspaceError, match='unknown source'):
-        store.finish_run(run['id'], ResearchResult.model_validate(result(
-            findings=[{'kind': 'observation', 'text': 'x', 'source_keys': ['record:nope'],
-                       'evidence_type': 'direct', 'confidence': 'possible'}])))
+def test_unknown_citations_are_dropped_not_fatal(store):
+    snapshot = finish(store, result(
+        findings=[{'kind': 'observation', 'text': 'Born 1850 per the tree.', 'source_keys': ['webtrees_record.facts.BIRT', 'r'],
+                   'evidence_type': 'direct', 'confidence': 'possible'}],
+        proposals=[{**PROPOSAL, 'source_keys': ['record:nope']}],
+        conflicts=[{'question': 'Which year?', 'evidence': [
+            {'source_key': 'research_graph.existing_claims.birth_date', 'statement': '1850', 'assessment': 'A tree entry.'},
+            {'source_key': 'r', 'statement': '1851', 'assessment': 'The census age.'}], 'status': 'deferred',
+            'resolution': 'Find the register.'}]))
+    run = snapshot['runs'][0]
+    assert run['status'] == 'completed' and snapshot['proposals'] == []
+    assert 'no source this run recorded' in run['dropped_proposals'][0]['reason']
+    assert [c['key'] for c in run['unknown_citations']] == [
+        'webtrees_record.facts.BIRT', 'record:nope', 'research_graph.existing_claims.birth_date']
+    assert len(snapshot['findings'][0]['source_ids']) == 1
+    assert [row['source_id'] is None for row in run['conflicts'][0]['evidence']] == [True, False]
+
+
+def test_the_prompt_forbids_citing_the_context():
+    method = type('M', (), {'text': 'Stand-in method.'})()
+    prompt = CodexRunner.real_prompt({'webtrees_record': {}}, 'investigate', True, method, 10)
+    assert 'Never cite parts of the context' in prompt
 
 
 # Relatives
