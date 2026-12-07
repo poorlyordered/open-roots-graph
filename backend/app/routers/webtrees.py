@@ -2,6 +2,8 @@
 
 Reads return accepted data. The write routes send reviewed names to webtrees as
 pending changes: nothing reaches the tree until a moderator accepts it there.
+Research sends reviewed birth and death facts the same way, through
+app.routers.research.
 """
 from functools import lru_cache
 from typing import Literal
@@ -135,6 +137,12 @@ def get_individual(tree: str, xref: str):
 @router.get("/trees/{tree}/families/{xref}")
 def get_family(tree: str, xref: str):
     return _call("trees", tree, "families", xref)
+
+
+@router.get("/trees/{tree}/sources")
+def search_sources(tree: str, q: str = Query(min_length=2, max_length=100)):
+    """Sources whose title matches q, to cite an existing Source instead of a new one."""
+    return _call("trees", tree, "sources", q=q)
 
 
 @router.get("/trees/{tree}/sources/{xref}")

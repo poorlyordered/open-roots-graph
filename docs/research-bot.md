@@ -1,51 +1,72 @@
 # Genealogy Research Bot
 
-Open `/assistant` in the local app. Choose a deceased ancestor from your family tree. Research uses the existing ChatGPT sign-in in Codex CLI, not an OpenAI API key or OpenRouter.
+Research runs one deceased person through Codex CLI, signed in with ChatGPT (no OpenAI API key, no OpenRouter). The bot follows GRA, the Genealogical Research Assistant by Steve Little: a research method aligned with the Genealogical Proof Standard. Approved findings go to webtrees as pending changes, cited to a webtrees Source, and reach the tree only when a moderator accepts them there.
+
+## The research method (GRA)
+
+GRA is licensed CC-BY-NC-SA-4.0, so it is not part of this repository. The API host keeps the GRA folder (`SKILL.md` and `references/`) and `RESEARCH_METHOD_DIR` points to it. Without it, runs refuse to start and say so.
+
+Codex runs with its shell tool off and cannot open files, so each run puts the method text at the start of the prompt: `SKILL.md` and `references/companion-reference.md` (about 45 KB), plus `references/research-assistant-full.md` (about 85 KB) at high reasoning effort or above. Each run records the method version, the files used and a SHA-256 of the text, never the text itself. `GET /api/research/method` reports whether runs can start and returns GRA's attribution line, which the app shows wherever results appear.
 
 ## Model and reasoning controls
 
-Choose a model and reasoning effort under Start research. Available models and supported effort levels come from the local Codex model cache. Hidden models are omitted; cache identity/authentication metadata is never returned. When you change model, effort resets to that model's default. The backend rejects unknown models and unsupported combinations before creating a job.
+Available models and effort levels come from the local Codex model cache. Hidden models are omitted, and cache identity and authentication metadata are never returned. The backend rejects unknown models and unsupported combinations before creating a job. Saved defaults live in `data/research-settings.json`.
 
-Use **Save model and effort as my defaults** to persist your selection locally. A fresh installation selects the first visible model in Codex's priority order and its default effort. If no cache is available, the page offers the Codex CLI default with low effort. Subscription access is checked when Codex runs; the cached list is not a guarantee of current availability. There is no fallback to API billing or to another named model.
+Each run records its model and reasoning effort. Runs have a four-minute limit at low effort, six minutes at medium and fifteen minutes at high or above. Model choice does not relax isolation, skip review or grant database access.
 
-Each run records its model and reasoning effort, including the requested settings if the run fails. The worker also reads the actual model from the CLI startup header when available. Higher reasoning effort can take longer and consume more of the subscription allowance. Runs have a four-minute limit at low effort, six minutes at medium effort, and fifteen minutes at high effort or above. The model selection does not relax filesystem isolation, disable review, or grant database tools.
+## Who and what a run sees
 
-## Research a real deceased ancestor
+People are keyed by their webtrees xref (`/api/research/people/{xref}/…`). The research graph names the same person `@xref@`. The context sent to Codex has two parts:
 
-1. Select the real-tree workspace and browse everyone, filter a surname branch, or choose an actual family unit. Family-unit labels show recorded parents/spouses; their person list includes spouses and children even when surnames differ. The family-group search matches parents/spouses and surnames. The name search narrows the current group. People without family links have their own view and remain in All people. Previous/Next paging reaches the complete graph; Show everyone clears the filters. Selecting a family clears the surname filter so differently named spouses are included. Select an ancestor to research.
-2. Expand the preview of the exact context that will be sent: the person's name, birth/death dates and places, plus up to 20 existing claim summaries and their record titles. No relatives, full GEDCOM, notebook notes, manual source entries, or database credentials are included.
-3. Confirm the person is deceased and that the displayed context may be sent to Codex for this run. People without recorded death details can still be researched using your explicit confirmation. The context and profile are checked again before submission; changes require a fresh preview.
-4. Choose a goal, model and effort. Enable web research if desired, then start the run.
-5. Read the findings and inspect linked sources. All external results start as unverified leads. A search hit or similar name is not proof of identity.
-6. Before an edit can be approved, open each cited source, inspect the original record, provide its exact locator and your identity-match explanation, and mark the record checked in the source register.
-7. Review the exact before/after proposal and its rationale, check the review box, then choose **Approve & save to my tree**. Rejecting a proposal never changes the graph.
+- **The webtrees record**, as the API user may see it: names, sex, facts with dates and places, and their citations with the cited Sources' titles. Notes, media, raw GEDCOM and relatives are left out (relatives may be living). If webtrees hides the person or cannot be reached, the run is refused; it never falls back to the graph.
+- **The research graph**: the person's summary and up to 20 claims with their record titles.
 
-Only birth/death dates and birth/death places can be edited in this version. Research planning and source discovery cannot propose edits. Even an investigation run can return no proposals when it lacks specific documentary support. Names, merges, relationship changes, deletions, freeform model queries, and automatic changes are not supported.
+A person who is only in the research graph can still be researched from the graph part alone. Their proposals wait, marked as not in webtrees, until the person exists there.
 
-Approved changes update Neo4j's current person conclusion and the corresponding date/year/ISO fields or place relationship. They also add an accepted Claim linked to the reviewed source Records and Sources, and a ResearchChange audit entry preserving the previous value and properties. Existing evidence is retained. The original GEDCOM is never rewritten.
+`GET …/preview` shows exactly this context and its version. Starting a run needs that version (any change since the preview means a fresh preview), plus confirmation that the person is deceased and that the context may be sent. Both confirmations are recorded on the run.
 
-Profile version fingerprints detect changes from other tools, including edits that do not increment the research revision. Neo4j locks, validation and the update/audit/evidence writes share one transaction. A unique proposal identifier makes retries idempotent, including recovery if the graph committed before the local notebook acknowledged it. Neo4j is authoritative for applied-change status.
+## What a run returns (schema version 2)
 
-The latest unchanged edit can be undone from Change history. Undo restores the prior properties or place relationship, preserves the audit and source records, and marks the added claim rejected. It does not erase the research history. An edit cannot be undone if someone has subsequently changed the profile.
+Results follow GRA's three layers:
 
-## Findings, sources and notes
+- **Sources**: title, public HTTPS URL, repository, exact record locator and relevance, classified as original, derivative or authored, with primary, secondary or indeterminate information and the informant.
+- **Findings**: observations, hypotheses, conflicts and next steps, each with its evidence type (direct, indirect or negative) and a GPS proof level (proved, probable, possible, not proved, disproved).
+- **Conflicts**: the question, the evidence on each side, and whether it is resolved (with the reasoning) or deferred.
+- **Searches**: every search made, including those that found nothing.
+- **Plan**: the objective, a "Start here" list of 3 to 5 actions (each with cost and channel), sources to search, and the FAN cluster.
+- **Proposals**: a new birth or death date or place, with its rationale and cited sources.
 
-Summaries, findings and proposals are drafts until reviewed. Findings distinguish observations, hypotheses, conflicts and next steps. Sources retain URLs, repositories, locators, relevance, and when they were added. This date is not a claim that the content was independently verified. Research notebooks and manually added sources remain local and are not included in model prompts.
+GRA's `"[cannot fill]"` placeholder is accepted where a classification cannot be supported. Runs from before schema version 2 still load.
 
-Research is stored under Git-ignored `data/research-real/`. Real runs, notes, proposals and sources are scoped to the selected person. Model preferences are in `data/research-settings.json`. The page currently displays the latest 200 entries per category and person.
+Only investigate runs with web search may propose changes, and only for a conclusion that is proved or probable. Dates are stored in GEDCOM form (ISO dates are converted); a proposed value webtrees could not store is dropped from the run, with the reason recorded, rather than failing the run.
+
+## From proposal to webtrees
+
+1. **Check the sources.** Open each cited record, give its exact locator (it becomes the citation's PAGE) and explain the identity match, then mark it checked. A proposal cannot be approved until every source it cites is checked.
+2. **Preview.** `POST …/proposals/{id}/approve` with `dry_run` (the default) returns the webtrees preview: the old and new fact, the citation and the note.
+3. **Send.** The same call with `"dry_run": false` writes a pending change through the module's facts route. It cites an existing webtrees Source when `source_xref` is given; otherwise webtrees gets a new pending Source built from the checked source. The proposal stores the webtrees change ids.
+4. **Accept in webtrees.** Nothing reaches the tree until a moderator accepts the change (and any new Source) there. The app picks up accepted or rejected changes when it next reads the person.
+
+If the value changed in webtrees after the research, approval is refused: research the person again. Other edits to the person do not block it.
+
+**Undo**: withdraw a change while it is still pending in webtrees (`…/withdraw`); this also withdraws a new Source that only it cited. Revert an accepted change (`…/revert`, with a dry-run preview first); the revert is itself a pending change to accept.
+
+Rejecting a proposal sends nothing and keeps your reason. `GET /api/research/proposals` lists pending proposals across people for Review (`?status=all` for every one).
+
+Only birth and death dates and places can change. Names, relationships, merges and deletions are never proposed.
+
+## Storage
+
+Runs, sources, findings, proposals and notes are kept in SQLite under Git-ignored `data/research-real/`, scoped to the person. Notebook notes and sources you add stay local and are not sent to Codex.
 
 ## Subscription worker and privacy
 
-Powerstation needs Codex CLI signed in with ChatGPT (`codex login`), Linux Bubblewrap (`bwrap`), and network access. This is cloud inference: the authorized context goes to OpenAI. Web research can send search terms to search providers. No real-data research is submitted just by opening the page or selecting a person; submission requires the explicit run action.
+The API host needs Codex CLI signed in with ChatGPT (`codex login`), Bubblewrap (`bwrap`) and network access. This is cloud inference: the confirmed context goes to OpenAI, and web research sends search terms to search providers. Nothing is sent just by opening a page.
 
-The worker runs `codex exec` with a strict result schema, forced ChatGPT authentication, read-only Codex sandbox, shell/code/browser tools disabled, user configuration/rules ignored, and a cleared environment. An outer filesystem namespace exposes system runtime files, a temporary empty workspace, and a temporary copy of the CLI authentication file. It does not expose the host home, project, graph files, environment files, sessions, plugins, or MCP configuration. Temporary files are removed after each run. If the copied credential cannot refresh, sign in normally and retry.
+The worker runs `codex exec` with a strict result schema, forced ChatGPT authentication, the read-only Codex sandbox, shell, code and browser tools off, user configuration and rules ignored, and a cleared environment. A filesystem namespace exposes only system runtime files, an empty temporary workspace and a temporary copy of the CLI authentication file. Temporary files are removed after each run.
 
-The model has no direct graph access. Its structured proposals are validated and later applied only through explicit application operations. Arbitrary Cypher and SQL from the model are never executed. Unavailable authentication, unsupported model settings, subscription limits, timeouts, interrupted jobs and invalid output fail without applying edits. One run per workspace can be active at a time.
+The model has no database or webtrees access. Its output is validated, and changes reach webtrees only through your approval. Model-written Cypher or SQL is never run. Unavailable sign-in, unsupported settings, subscription limits, timeouts and invalid output fail the run without sending anything. One run can be active at a time.
 
-## Validation and operation
+## Validation
 
-Run `python -m pytest -q` from `backend/`, plus frontend lint and build. Optional Neo4j integration tests require a separately provisioned disposable fixture database on `127.0.0.1:17687`, an exact random database marker, and `OPEN_ROOTS_RESEARCH_TEST_CONFIG` pointing to its private client configuration. They refuse to reset another address or any database without the marker. Never configure tests to use the private family database.
-
-Validation covers confirmation and sharing gates, stale previews, source verification, atomic date/place changes, exact undo, evidence links, idempotent retry, per-person isolation, model settings persistence/validation, and the worker filesystem boundary. Live model smoke tests use fictional data only.
-
-The existing loopback-only API and frontend services serve this page. Restart the API after backend edits; rebuild and restart the frontend after UI edits. Starting services never imports, clears, or migrates the tree. The old OpenRouter assistant remains disabled.
+Run `python -m pytest -q` from `backend/`. The research tests use a made-up stand-in for GRA, a fake webtrees and a fake research graph. They cover method loading and the missing-method refusal, prompt order, the version 2 schema, the confirmation and preview checks, source checks before approval, the facts write and its citation, withdraw and revert, and status updates from webtrees.

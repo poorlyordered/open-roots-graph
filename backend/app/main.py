@@ -5,7 +5,7 @@ from app.config import settings
 from app.dependencies import lifespan
 from app.private_api import PrivateAPIAuth
 from app.routers import (
-    individuals, places, migration, graph, evidence, assistant,
+    individuals, places, migration, graph, evidence,
     timeline, pedigree, stats, research_priority, quality, research, webtrees,
 )
 
@@ -30,7 +30,6 @@ app.include_router(places.router)
 app.include_router(migration.router)
 app.include_router(graph.router)
 app.include_router(evidence.router)
-app.include_router(assistant.router)
 app.include_router(timeline.router)
 app.include_router(pedigree.router)
 app.include_router(stats.router)

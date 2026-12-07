@@ -1,7 +1,8 @@
 """Client for the Open Roots API module running inside webtrees.
 
-Reads return accepted data. The only writes are reviewed names, which the module
-stores as webtrees pending changes for a moderator to accept.
+Reads return accepted data. The writes are reviewed names and researched birth and
+death facts (with their Sources), which the module stores as webtrees pending
+changes for a moderator to accept.
 """
 from urllib.parse import quote
 

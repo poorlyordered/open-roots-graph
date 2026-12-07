@@ -10,5 +10,5 @@ For now, report security issues privately to the repository maintainer after the
 
 ## Secrets
 
-Rotate any API key that was committed, pasted into an issue, or shared in logs. The project should run without `OPENROUTER_API_KEY`; that key only enables optional AI assistant features.
+Rotate any API key that was committed, pasted into an issue, or shared in logs. The project calls no paid model API: research runs use the Codex CLI signed in with ChatGPT on the API host.
 
