@@ -214,6 +214,84 @@ check('editor preview with a hidden fact outside the names 200', 200, send('PUT'
 check('editor preview of a fully visible person 200', 200, send('PUT', $names_route, $token, [...$request, 'names' => [['given' => 'Jordan', 'surname' => 'Sample', 'type' => 'birth']], 'expected_version' => $latest['version'] ?? '', 'dry_run' => true])['status']);
 file_put_contents($config, str_replace('user = "editoruser"', 'user = "apiuser"', (string) file_get_contents($config)));
 
+// Source search, for citing an existing source.
+$found = api('/trees/demo/sources', $token, ['q' => 'census']);
+check('source search 200', 200, $found['status']);
+check('source search finds the census', [['xref' => 'S1000000001', 'title' => '1900 Example Census']], $found['json']['results'] ?? null);
+check('source search needs 2 characters', 400, api('/trees/demo/sources', $token, ['q' => 'c'])['status']);
+
+// Fact writes: Jordan's birth, "ABT 1905" in the sample, gets an exact date and a citation.
+$facts_route = '/trees/demo/individuals/I100000000002/facts';
+$jordan      = api('/trees/demo/individuals/I100000000002', $token)['json'];
+$fact_req    = [
+    'expected_version' => $jordan['version'] ?? '',
+    'changes'          => [['tag' => 'BIRT', 'date' => '3 FEB 1905']],
+    'citation'         => ['source_xref' => 'S1000000002', 'page' => 'entry 17', 'note' => 'Parents and county match.'],
+    'reason'           => 'The birth index gives an exact date in the same county.',
+];
+
+check('facts stale version 409', 409, send('PUT', $facts_route, $token, [...$fact_req, 'expected_version' => str_repeat('0', 40)])['status']);
+check('facts bad tag 422', 422, send('PUT', $facts_route, $token, [...$fact_req, 'changes' => [['tag' => 'MARR', 'date' => '1925']]])['status']);
+check('facts without citation 422', 422, send('PUT', $facts_route, $token, [...$fact_req, 'citation' => null])['status']);
+check('facts without reason 422', 422, send('PUT', $facts_route, $token, [...$fact_req, 'reason' => ''])['status']);
+check('facts unknown source 422', 422, send('PUT', $facts_route, $token, [...$fact_req, 'citation' => [...$fact_req['citation'], 'source_xref' => 'S999']])['status']);
+
+$fact_preview = send('PUT', $facts_route, $token, [...$fact_req, 'dry_run' => true]);
+check('facts preview 200', 200, $fact_preview['status']);
+check('facts preview old birth', ["1 BIRT\n2 DATE ABT 1905\n2 PLAC River City, Example County, Missouri, USA"], $fact_preview['json']['old_facts'] ?? null);
+check('facts preview new birth', ["1 BIRT\n2 DATE 3 FEB 1905\n2 PLAC River City, Example County, Missouri, USA\n2 SOUR @S1000000002@\n3 PAGE entry 17\n3 NOTE Parents and county match."], $fact_preview['json']['new_facts'] ?? null);
+check('facts preview note', true, str_contains($fact_preview['json']['note'] ?? '', 'Reason: The birth index gives an exact date in the same county.'));
+check('facts preview writes nothing', false, api('/trees/demo/individuals/I100000000002', $token)['json']['has_pending'] ?? null);
+
+// Cite a new source: it becomes its own pending record, and goes away with the fact change.
+$new_source = ['new_source' => ['title' => 'Example County birth register', 'url' => 'https://example.org/register'], 'page' => 'vol. 2, p. 40'];
+$with_new   = send('PUT', $facts_route, $token, [...$fact_req, 'citation' => $new_source]);
+check('facts with a new source 200', 200, $with_new['status']);
+check('facts with a new source pending', 'pending', $with_new['json']['status'] ?? null);
+check('two pending changes', 2, count($with_new['json']['change_ids'] ?? []));
+$source_xref   = $with_new['json']['source']['xref'] ?? '';
+$source_change = $with_new['json']['source']['change_id'] ?? 0;
+check('new source is cited', true, str_contains($with_new['json']['new_facts'][0] ?? '', '2 SOUR @' . $source_xref . '@'));
+check('new source change pending', ['pending', 'SOUR'], [api('/trees/demo/changes/' . $source_change, $token)['json']['status'] ?? null, api('/trees/demo/changes/' . $source_change, $token)['json']['type'] ?? null]);
+check('new source cannot be withdrawn alone', 409, send('DELETE', '/trees/demo/changes/' . $source_change, $token)['status']);
+$fact_withdrawn = send('DELETE', '/trees/demo/changes/' . ($with_new['json']['change_id'] ?? 0), $token);
+check('fact withdraw 200', 200, $fact_withdrawn['status']);
+check('fact withdraw takes the new source', [(int) $source_change], $fact_withdrawn['json']['also_withdrawn'] ?? null);
+check('new source change rejected', 'rejected', api('/trees/demo/changes/' . $source_change, $token)['json']['status'] ?? null);
+
+// Write with the existing source, accept it as a moderator would, then revert.
+$fact_applied = send('PUT', $facts_route, $token, $fact_req);
+check('facts apply pending', 'pending', $fact_applied['json']['status'] ?? null);
+check('facts apply one change', 1, count($fact_applied['json']['change_ids'] ?? []));
+$fact_change = (int) ($fact_applied['json']['change_id'] ?? 0);
+$db          = new PDO('sqlite:data/test.sqlite');
+$new         = $db->query('SELECT new_gedcom FROM "change" WHERE change_id = ' . $fact_change)->fetchColumn();
+$db->prepare("UPDATE individuals SET i_gedcom = ? WHERE i_id = 'I100000000002'")->execute([$new]);
+$db->exec("UPDATE \"change\" SET status = 'accepted' WHERE change_id = " . $fact_change);
+$birth = array_values(array_filter(api('/trees/demo/individuals/I100000000002', $token)['json']['facts'] ?? [], static fn (array $f): bool => $f['tag'] === 'BIRT'))[0] ?? [];
+check('accepted birth date', '3 FEB 1905', $birth['date'] ?? null);
+
+$fact_revert = send('PUT', '/trees/demo/changes/' . $fact_change . '/revert', $token, ['dry_run' => true]);
+check('fact revert preview 200', 200, $fact_revert['status']);
+check('fact revert kind', 'facts', $fact_revert['json']['kind'] ?? null);
+check('fact revert restores ABT 1905', ["1 BIRT\n2 DATE ABT 1905\n2 PLAC River City, Example County, Missouri, USA"], $fact_revert['json']['new_facts'] ?? null);
+$fact_reverted = send('PUT', '/trees/demo/changes/' . $fact_change . '/revert', $token, ['dry_run' => false]);
+check('fact revert pending', 'pending', $fact_reverted['json']['status'] ?? null);
+check('withdraw the fact revert', 200, send('DELETE', '/trees/demo/changes/' . ($fact_reverted['json']['change_id'] ?? 0), $token)['status']);
+
+// As the Editor: a birth linked to the hidden person cannot be previewed.
+file_put_contents($config, str_replace('user = "apiuser"', 'user = "editoruser"', (string) file_get_contents($config)));
+$set_alex(preg_replace('/^(1 BIRT)$/m', "$1\n2 ASSO @I100000000003@", $alex_stored, 1));
+$editor_alex = api('/trees/demo/individuals/I100000000001', $token)['json'];
+$alex_facts  = [...$fact_req, 'expected_version' => $editor_alex['version'] ?? '', 'changes' => [['tag' => 'BIRT', 'place' => 'Springfield, Example County, Illinois, USA']], 'dry_run' => true];
+check('editor fact preview linked to a hidden person 403', 403, send('PUT', '/trees/demo/individuals/I100000000001/facts', $token, $alex_facts)['status']);
+$set_alex($alex_stored);
+check('editor fact preview of the death 200', 200, send('PUT', '/trees/demo/individuals/I100000000001/facts', $token, [...$alex_facts, 'expected_version' => $alex['json']['version'] ?? '', 'changes' => [['tag' => 'DEAT', 'date' => '2 JAN 1970']]])['status']);
+file_put_contents($config, str_replace('user = "editoruser"', 'user = "apiuser"', (string) file_get_contents($config)));
+
+// Jordan's accepted record changed above; later checks need the current version.
+$latest = api('/trees/demo/individuals/I100000000002', $token)['json'];
+
 // Switch the API to a plain member of the tree. The config file is read on every request.
 $config = 'data/openroots-api.ini.php';
 file_put_contents($config, str_replace('user = "apiuser"', 'user = "memberuser"', (string) file_get_contents($config)));

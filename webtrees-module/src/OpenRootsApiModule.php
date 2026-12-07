@@ -19,6 +19,7 @@ use Fisharebest\Webtrees\Services\UserService;
 use Fisharebest\Webtrees\Session;
 use OpenRoots\WebtreesApi\Http\ChangeController;
 use OpenRoots\WebtreesApi\Http\ChangesController;
+use OpenRoots\WebtreesApi\Http\FactsController;
 use OpenRoots\WebtreesApi\Http\FamilyController;
 use OpenRoots\WebtreesApi\Http\IndividualController;
 use OpenRoots\WebtreesApi\Http\NamesController;
@@ -26,6 +27,7 @@ use OpenRoots\WebtreesApi\Http\RecordListController;
 use OpenRoots\WebtreesApi\Http\RevertController;
 use OpenRoots\WebtreesApi\Http\SearchController;
 use OpenRoots\WebtreesApi\Http\SourceController;
+use OpenRoots\WebtreesApi\Http\SourcesController;
 use OpenRoots\WebtreesApi\Http\StatusController;
 use OpenRoots\WebtreesApi\Http\TreeController;
 use OpenRoots\WebtreesApi\Http\TreesController;
@@ -37,7 +39,8 @@ use Throwable;
 
 /**
  * A token-protected JSON API for open-roots-graph. It reads accepted data and
- * writes reviewed names as pending changes for a moderator to accept.
+ * writes reviewed names and birth/death facts as pending changes for a moderator
+ * to accept.
  *
  * Routes live under /api/openroots/v1. The module is also a middleware: for its
  * own routes it checks the token, runs the request as the configured webtrees
@@ -47,7 +50,7 @@ final class OpenRootsApiModule extends AbstractModule implements ModuleCustomInt
 {
     use ModuleCustomTrait;
 
-    public const string VERSION = '0.2.0';
+    public const string VERSION = '0.3.0';
 
     public const string PREFIX = '/api/openroots/v1';
 
@@ -58,7 +61,7 @@ final class OpenRootsApiModule extends AbstractModule implements ModuleCustomInt
 
     public function description(): string
     {
-        return 'JSON API used by open-roots-graph. Reads accepted data; writes only reviewed names, as pending changes.';
+        return 'JSON API used by open-roots-graph. Reads accepted data; writes only reviewed names and birth/death facts, as pending changes.';
     }
 
     public function customModuleAuthorName(): string
@@ -86,7 +89,9 @@ final class OpenRootsApiModule extends AbstractModule implements ModuleCustomInt
             $routes->add('/trees/{tree}/search', SearchController::class);
             $routes->add('/trees/{tree}/individuals/{xref}', IndividualController::class);
             $routes->add('/trees/{tree}/individuals/{xref}/names', NamesController::class);
+            $routes->add('/trees/{tree}/individuals/{xref}/facts', FactsController::class);
             $routes->add('/trees/{tree}/families/{xref}', FamilyController::class);
+            $routes->add('/trees/{tree}/sources', SourcesController::class);
             $routes->add('/trees/{tree}/sources/{xref}', SourceController::class);
         });
     }

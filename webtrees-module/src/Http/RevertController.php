@@ -8,6 +8,7 @@ use Fisharebest\Webtrees\Auth;
 use Fisharebest\Webtrees\Enums\ChangeStatus;
 use Fisharebest\Webtrees\Registry;
 use OpenRoots\WebtreesApi\ApiException;
+use OpenRoots\WebtreesApi\FactEdit;
 use OpenRoots\WebtreesApi\Json;
 use OpenRoots\WebtreesApi\NameEdit;
 use OpenRoots\WebtreesApi\RecordSerializer;
@@ -17,9 +18,10 @@ use Psr\Http\Message\ServerRequestInterface;
 /**
  * PUT /trees/{tree}/changes/{change_id}/revert
  *
- * Undoes an accepted name change that this API made: the old NAME entries go back
- * and the note the change added is removed, as a new pending change. Refused when
- * the names were changed again after it. Body: {"dry_run": true|false}
+ * Undoes an accepted name or fact change that this API made: the old NAME entries
+ * (or BIRT/DEAT entries) go back and the note the change added is removed, as a new
+ * pending change. Refused when they were changed again after it. A source record the
+ * change created stays. Body: {"dry_run": true|false}
  */
 final class RevertController extends ApiController
 {
@@ -55,14 +57,29 @@ final class RevertController extends ApiController
         $this->requireModeratedWrites();
         $this->lockForEdit($tree, $row->xref, RecordSerializer::version($gedcom['stored']));
 
-        $edit   = NameEdit::revert($gedcom['stored'], $row->old_gedcom, $row->new_gedcom);
-        $this->requirePreviewVisible($edit, fn (): array => NameEdit::revert($gedcom['visible'], $this->privatized($record, $row->old_gedcom), $this->privatized($record, $row->new_gedcom)), ['old_names', 'new_names']);
+        // A fact edit is recognised by the note it adds; anything else is a name edit.
+        if (FactEdit::isFactEdit($row->old_gedcom, $row->new_gedcom)) {
+            $kind   = 'facts';
+            $undo   = FactEdit::revert(...);
+            $fields = ['old_facts', 'new_facts'];
+        } else {
+            $kind   = 'names';
+            $undo   = NameEdit::revert(...);
+            $fields = ['old_names', 'new_names'];
+        }
+
+        $edit = $undo($gedcom['stored'], $row->old_gedcom, $row->new_gedcom);
+        $this->requirePreviewVisible($edit, fn (): array => $undo($gedcom['visible'], $this->privatized($record, $row->old_gedcom), $this->privatized($record, $row->new_gedcom)), $fields);
+
         $result = [
-            'xref'          => $row->xref,
-            'reverts'       => (int) $row->change_id,
-            'old_names'     => $edit['old_names'],
-            'new_names'     => $edit['new_names'],
+            'xref'    => $row->xref,
+            'reverts' => (int) $row->change_id,
+            'kind'    => $kind,
         ];
+
+        foreach ($fields as $field) {
+            $result[$field] = $edit[$field];
+        }
 
         if ($dry_run) {
             return Json::ok(['dry_run' => true, 'status' => 'preview', ...$result]);
