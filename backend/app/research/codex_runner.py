@@ -24,6 +24,16 @@ OFF_SWITCHES = [flag for name in (
     'plugins', 'remote_plugin', 'plugin_discovery_prefetch', 'skill_mcp_dependency_install',
     'skill_search', 'hooks', 'unified_exec', 'computer_use', 'in_app_browser', 'browser_use_external',
     'image_generation', 'tool_suggest', 'goals') for flag in ('-c', f'features.{name}=false')]
+# How a run follows the family outward. A child appears in a census only inside a
+# household indexed under its head, so searching on the child's own name misses it.
+HOUSEHOLDS = [
+    '',
+    '## Family households',
+    'A child appears in a census only inside a household, usually indexed under the head\u2019s name. When a source or context.relatives names this person\u2019s parents, spend about a third of the budget looking for the parents\u2019 household in each released census taken while this person was a child: search by the head\u2019s name, the county and the census year, not only by this person\u2019s name. Free scans (for example archive.org census volumes) can be opened page by page.',
+    'For each household found, record the census page as a source with its locator (enumeration district, sheet and line numbers), and a finding saying who is listed and how they are described. Unless the entry itself states the relationship to this person, class the family link as a hypothesis. Households of the same surname on the same or adjoining pages are FAN evidence: note them.',
+    'Every household you identify but cannot open or confirm becomes a lead, with the subject by role and the name in the record (for example "father (John Example in the 1910 census)") and the census locator if known. List the household in plan.fan_cluster too.',
+    'A household entry never supports a proposal: relationships stay findings and leads.',
+]
 # Codex's default limits, for callers that pass none.
 DEFAULT_LIMITS = {'seconds': 360, 'budget': 10, 'hard_stop': 15}
 
@@ -205,6 +215,7 @@ class CodexRunner:
             'context.found_records (when present) holds records the user located and transcribed. Each has a key such as "record:abc". Cite one by putting that key in source_keys or a conflict\u2019s source_key; do not repeat it under sources.',
             'source_keys and a conflict\u2019s source_key may name only keys from your sources list or context.found_records. Never cite parts of the context (such as webtrees_record or research_graph) as sources: a finding that rests only on the supplied facts leaves source_keys empty and says so in its text.',
             f'Budget: at most {budget} web-search actions (searches and page opens together). The run is stopped and nothing is kept a few actions past that, so plan the searches, stop in time, and turn what is left into leads.',
+            *(HOUSEHOLDS if web_search and goal != 'research_plan' else []),
             '',
             '## Output fields',
             'sources: each needs key, title, a public HTTPS url, repository, record_locator (the exact image, page, entry or certificate) and relevance. Classify each: source_type (original, derivative or authored), information_type (primary, secondary or indeterminate, for the information that matters here) and informant (who supplied it, or "unknown"). Use "[cannot fill]" for a classification the evidence does not support, and say why in relevance. Sources stay unverified leads until the user checks the record and the identity match.',
